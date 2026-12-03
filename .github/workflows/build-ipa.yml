@@ -1,0 +1,56 @@
+name: Build unsigned IPA
+
+# 产出一个未签名的 IPA，下载后用 Sideloadly / AltStore / 爱思助手等工具
+# 换成你自己的 Apple ID 签名即可安装。无需付费开发者账号。
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"          # 打 tag 触发，例如 git tag v1.0 && git push --tags
+
+jobs:
+  build-ipa:
+    runs-on: macos-14
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate standalone iOS project
+        run: xcodegen generate --spec project-ipa.yml
+
+      # 不签名：产出干净的 .app，避免旧签名干扰你重签。
+      - name: Build unsigned app (Release, iphoneos)
+        run: |
+          xcodebuild archive \
+            -project PressureWatch.xcodeproj \
+            -scheme PressureWatch \
+            -configuration Release \
+            -archivePath "$RUNNER_TEMP/PressureWatch.xcarchive" \
+            -destination 'generic/platform=iOS' \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            SKIP_INSTALL=NO
+
+      # 手动打包成标准 IPA 结构：Payload/*.app + zip。
+      - name: Pack IPA
+        run: |
+          APP="$RUNNER_TEMP/PressureWatch.xcarchive/Products/Applications/PressureWatch.app"
+          test -d "$APP" || { echo "App not found at $APP"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$APP" "$RUNNER_TEMP/ipa/Payload/PressureWatch.app"
+          cd "$RUNNER_TEMP/ipa"
+          zip -qry "$RUNNER_TEMP/PressureWatch.ipa" Payload
+          ls -lh "$RUNNER_TEMP/PressureWatch.ipa"
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PressureWatch-unsigned-ipa
+          path: ${{ runner.temp }}/PressureWatch.ipa
+          retention-days: 90

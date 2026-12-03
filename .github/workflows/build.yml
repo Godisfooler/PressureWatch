@@ -1,0 +1,55 @@
+name: Build iOS + watchOS
+
+# 在 Windows 上写好代码 push 后，由 GitHub 的 macOS 机器负责编译验证。
+# 公开仓库免费；私有仓库每月有免费分钟数，超出按量计费。
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate --spec project.yml
+
+      - name: List schemes
+        run: xcodebuild -list -project PressureWatch.xcodeproj
+
+      # 模拟器目标 + CODE_SIGNING_ALLOWED=NO：无需 Apple 开发者账号即可验证编译。
+      - name: Build iOS app
+        run: |
+          xcodebuild build \
+            -project PressureWatch.xcodeproj \
+            -scheme PressureWatch \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath DerivedData \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Build Watch app
+        run: |
+          xcodebuild build \
+            -project PressureWatch.xcodeproj \
+            -scheme PressureWatchWatch \
+            -destination 'generic/platform=watchOS Simulator' \
+            -derivedDataPath DerivedData \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-derived-data
+          path: DerivedData/Logs
+          retention-days: 3
