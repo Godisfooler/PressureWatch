@@ -2,6 +2,39 @@ import Foundation
 import HealthKit
 import SwiftUI
 
+/// HealthKit 查询错误的线程安全暂存。
+///
+/// HKSampleQuery 的回调在任意队列上执行，不能直接改 @MainActor 的 @Published 属性，
+/// 用 Task 跳到主线程又会产生"错误还没落地就被读取"的时序问题。
+/// 这里用一个独立的、非 actor 隔离的锁保护容器，回调里同步写入，await 返回后同步读出，
+/// 顺序必然正确。
+final class HealthQueryErrorLog: @unchecked Sendable {
+
+    static let shared = HealthQueryErrorLog()
+
+    private let lock = NSLock()
+    private var text: String?
+
+    var latest: String? {
+        lock.lock()
+        defer { lock.unlock() }
+        return text
+    }
+
+    /// 只保留第一条：后续查询失败通常是同一个原因（例如缺 entitlement）的重复。
+    func record(_ value: String) {
+        lock.lock()
+        if text == nil { text = value }
+        lock.unlock()
+    }
+
+    func reset() {
+        lock.lock()
+        text = nil
+        lock.unlock()
+    }
+}
+
 /// 真实健康数据源 —— 通过 HealthKit 读取 iPhone / Apple Watch 采集的数据。
 ///
 /// 所有读取都在用户授权后进行，数据不出设备（符合 StressWatch 的隐私承诺）。
@@ -14,6 +47,13 @@ final class HealthKitStore: ObservableObject {
     /// 当前授权状态（用于 UI 提示）。
     @Published var isAuthorized = false
     @Published var authorizationError: String?
+    /// 最近一次 HealthKit 查询返回的错误原文。
+    ///
+    /// 这个字段是排障的关键：缺少 `com.apple.developer.healthkit` entitlement 时，
+    /// `requestAuthorization` 往往一声不响地返回，系统授权面板根本不出现，
+    /// 只有真正执行查询才会拿到 "Missing com.apple.developer.healthkit entitlement"。
+    /// 以前查询把 error 参数丢掉了，所以界面毫无反应 —— 现在全部记下来。
+    @Published var lastQueryError: String?
 
     private let store = HKHealthStore()
 
@@ -42,20 +82,43 @@ final class HealthKitStore: ObservableObject {
     /// 请求 HealthKit 授权。必须在 Info.plist 里声明 NSHealthShareUsageDescription。
     /// 注意：HealthKit 不公开"读权限是否已授予"，requestAuthorization 的 async 版本无返回值，
     /// 因此请求后通过实际能否读到数据来推断（见 checkAuthorization）。
-    func requestAuthorization() async {
+    ///
+    /// 返回 true 只代表"请求过程没抛错"，不代表用户同意了 —— 这一点必须由调用方
+    /// 结合 `checkAuthorization` 的样本条数来判断，否则会出现"点完授权啥也没变"。
+    @discardableResult
+    func requestAuthorization() async -> Bool {
+        authorizationError = nil
+        lastQueryError = nil
+        HealthQueryErrorLog.shared.reset()
+
         guard HKHealthStore.isHealthDataAvailable() else {
             authorizationError = "此设备不支持 HealthKit（需要 iPhone）"
-            return
+            isAuthorized = false
+            return false
         }
         do {
             try await store.requestAuthorization(toShare: [], read: Self.readTypes)
-            authorizationError = nil
-            // 请求已成功发起，授权结果由随后的实际读取决定
+            // 授权结果由随后的实际读取决定
             await checkAuthorization()
+            lastQueryError = HealthQueryErrorLog.shared.latest
+            return true
         } catch {
-            authorizationError = error.localizedDescription
+            authorizationError = Self.friendlyMessage(for: error)
             isAuthorized = false
+            return false
         }
+    }
+
+    /// 把 HealthKit 的英文错误翻译成能直接给用户看的说明。
+    private static func friendlyText(_ text: String) -> String {
+        if text.contains("entitlement") || text.contains("healthkit") || text.contains("HealthKit") {
+            return "当前签名没有 HealthKit 权限（\(text)）。免费 Apple ID 侧载的 App 无法申请这项权限，系统不会弹出授权面板。请改用「导入健康数据」。"
+        }
+        return text
+    }
+
+    private static func friendlyMessage(for error: Error) -> String {
+        friendlyText(error.localizedDescription)
     }
 
     /// 静默检查是否有可用的健康数据（不弹窗）。
@@ -63,19 +126,34 @@ final class HealthKitStore: ObservableObject {
     func checkAuthorization() async {
         guard HKHealthStore.isHealthDataAvailable() else {
             isAuthorized = false
+            authorizationError = "此设备不支持 HealthKit"
             return
         }
+        lastQueryError = nil
+        HealthQueryErrorLog.shared.reset()
+
         // 放宽到 30 天：偶尔几天没戴表，不应该被误判成「未授权」
         let hrv = await readHRVDaily(days: 30)
         if !hrv.isEmpty {
             isAuthorized = true
             authorizationError = nil
+            lastQueryError = nil
             return
         }
         // HRV 为空时再看心率：戴过表但最近没触发 HRV 采样，也比"完全没数据"多一个判断依据
         let hr = await readHeartRateSamples(days: 7)
         isAuthorized = !hr.isEmpty
-        authorizationError = isAuthorized ? "只读到心率数据，HRV 采样不足" : "未读到健康数据，请检查授权"
+
+        lastQueryError = HealthQueryErrorLog.shared.latest
+
+        if isAuthorized {
+            authorizationError = "只读到心率数据，HRV 采样不足"
+        } else if let queryError = lastQueryError {
+            // 查询本身报错了（多半是缺 entitlement），把原文交出去，别用"请检查授权"糊过去
+            authorizationError = Self.friendlyText(queryError)
+        } else {
+            authorizationError = "未读到健康数据：可能还没授权，或最近没有佩戴手表"
+        }
     }
 
     // MARK: - HRV / 静息心率
@@ -268,9 +346,13 @@ final class HealthKitStore: ObservableObject {
         let predicate = HKQuery.predicateForSamples(withStart: start, end: end, options: .strictStartDate)
         let sort = NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: true)
 
-        return await withCheckedContinuation { continuation in
+        return await withCheckedContinuation { (continuation: CheckedContinuation<[(startDate: Date, value: Double)], Never>) in
             let query = HKSampleQuery(sampleType: type, predicate: predicate,
-                                      limit: HKObjectQueryNoLimit, sortDescriptors: [sort]) { _, samples, _ in
+                                      limit: HKObjectQueryNoLimit, sortDescriptors: [sort]) { _, samples, error in
+                // 以前这里的 error 被直接丢掉，导致缺 entitlement 时完全无迹可寻
+                if let error = error {
+                    HealthQueryErrorLog.shared.record(error.localizedDescription)
+                }
                 let values = (samples as? [HKQuantitySample])?.map {
                     (startDate: $0.startDate, value: $0.quantity.doubleValue(for: unit))
                 } ?? []

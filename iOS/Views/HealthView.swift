@@ -55,26 +55,53 @@ struct HealthView: View {
     // MARK: - 数据源横幅
 
     private var dataSourceBanner: some View {
-        HStack(spacing: 10) {
-            Image(systemName: vm.usingRealData ? "checkmark.shield.fill" : "info.circle.fill")
-                .foregroundColor(vm.usingRealData ? .green : .orange)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(vm.usingRealData ? "正在使用真实健康数据" : "当前为演示数据")
-                    .font(.subheadline.weight(.semibold))
-                Text(vm.usingRealData ? "数据来自你的 iPhone / Apple Watch，本地处理" : "授权 HealthKit 后自动读取真实数据")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-            }
-            Spacer()
-            if !vm.usingRealData {
-                Button("授权") { Task { await vm.enableHealthKit() } }
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                Image(systemName: vm.usingRealData ? "checkmark.shield.fill" : "info.circle.fill")
+                    .foregroundColor(vm.usingRealData ? .green : .orange)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(vm.usingRealData ? "正在使用真实健康数据" : "当前为演示数据")
+                        .font(.subheadline.weight(.semibold))
+                    Text(dataSourceSubtitle)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+                Spacer()
+                if !vm.usingRealData {
+                    Button {
+                        Task { await vm.requestHealthAccess() }
+                    } label: {
+                        if vm.isRequestingAuth {
+                            ProgressView()
+                        } else {
+                            Text("授权")
+                        }
+                    }
                     .font(.caption.weight(.semibold))
                     .buttonStyle(.borderedProminent)
+                    .disabled(vm.isRequestingAuth)
+                }
+            }
+            if let message = vm.authMessage {
+                Text(message)
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(14)
         .background(Color(.secondarySystemBackground))
         .cornerRadius(14)
+    }
+
+    private var dataSourceSubtitle: String {
+        if vm.usingImportedData {
+            return "数据来自健康 App 导出文件，本地解析，共 \(vm.diagImportedCount) 条读数"
+        }
+        if vm.usingRealData {
+            return "数据来自你的 iPhone / Apple Watch，本地处理"
+        }
+        return "去「设置 → 健康数据」请求授权，或直接导入健康数据"
     }
 
     // MARK: - 身体年龄

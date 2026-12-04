@@ -9,6 +9,7 @@ struct SettingsView: View {
     @Environment(\.presentationMode) private var presentation
     @State private var showExport = false
     @State private var showReport = false
+    @State private var showImport = false
     @State private var exportURL: URL?
     @State private var showToast: String?
     @State private var authText: String = "未知"
@@ -38,6 +39,9 @@ struct SettingsView: View {
             .sheet(isPresented: $showReport) {
                 WeeklyReportView(vm: vm)
             }
+            .sheet(isPresented: $showImport) {
+                ImportHealthView(vm: vm)
+            }
             .overlay(alignment: .bottom) {
                 if let toast = showToast {
                     Text(toast)
@@ -58,6 +62,7 @@ struct SettingsView: View {
             .animation(.easeInOut, value: showToast)
             .task {
                 await refreshAuthText()
+                await vm.refreshDiagnostics()
             }
         }
     }
@@ -133,26 +138,71 @@ struct SettingsView: View {
     // MARK: - 健康数据
 
     private var healthSection: some View {
-        Section("健康数据") {
+        Section {
             HStack {
-                Label("HealthKit 数据", systemImage: "heart.text.square")
+                Label("数据来源", systemImage: "square.stack.3d.up")
                 Spacer()
-                Text(vm.usingRealData ? "已连接" : "演示数据")
-                    .foregroundColor(vm.usingRealData ? .green : .orange)
+                Text(vm.dataSourceLabel)
                     .font(.subheadline)
+                    .foregroundColor(vm.usingRealData ? .green : .orange)
             }
-            if !vm.usingRealData {
-                Button {
-                    Task { await vm.enableHealthKit() }
-                } label: {
-                    Label("授权读取真实健康数据", systemImage: "key.fill")
+
+            HStack {
+                Text("HRV")
+                Spacer()
+                Text("\(vm.diagHRVDays) 天").foregroundColor(.secondary)
+            }
+            HStack {
+                Text("静息心率")
+                Spacer()
+                Text("\(vm.diagRHRDays) 天").foregroundColor(.secondary)
+            }
+            HStack {
+                Text("心率样本")
+                Spacer()
+                Text("\(vm.diagHRCount) 条").foregroundColor(.secondary)
+            }
+            HStack {
+                Text("已导入读数")
+                Spacer()
+                Text("\(vm.diagImportedCount) 条").foregroundColor(.secondary)
+            }
+
+            Button {
+                Task { await vm.requestHealthAccess() }
+            } label: {
+                HStack {
+                    Label("请求健康授权", systemImage: "key.fill")
+                    if vm.isRequestingAuth {
+                        Spacer()
+                        ProgressView()
+                    }
                 }
             }
+            .disabled(vm.isRequestingAuth)
+
+            Button {
+                showImport = true
+            } label: {
+                Label("导入健康数据（无需授权）", systemImage: "square.and.arrow.down")
+            }
+
             Button {
                 Task { await vm.load() }
             } label: {
                 Label("立即刷新数据", systemImage: "arrow.triangle.2.circlepath")
             }
+
+            if let message = vm.authMessage {
+                Text(message)
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        } header: {
+            Text("健康数据")
+        } footer: {
+            Text("免费 Apple ID 侧载的 App 拿不到 HealthKit 权限，系统不会弹出授权面板。这种情况下用「导入健康数据」：健康 App → 头像 → 导出所有健康数据，解压后在文件 App 里选 导出.xml，效果与直连一样。")
         }
     }
 

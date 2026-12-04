@@ -21,6 +21,17 @@ final class StressViewModel: ObservableObject {
     /// 是否使用真实 HealthKit 数据（false = 演示数据）。
     @Published var usingRealData = false
     @Published var dataSourceLabel = "演示数据"
+    /// 数据来自本地导入（健康导出文件 / 快捷指令），而不是 HealthKit。
+    @Published var usingImportedData = false
+    /// 正在请求授权（界面显示转圈，避免"点了没反应"的错觉）。
+    @Published var isRequestingAuth = false
+    /// 最近一次授权尝试的结果说明，直接展示给用户。
+    @Published var authMessage: String?
+    /// 诊断计数：读到多少天 / 多少条。
+    @Published var diagHRVDays = 0
+    @Published var diagRHRDays = 0
+    @Published var diagHRCount = 0
+    @Published var diagImportedCount = 0
     @Published var healthDays: [HealthDay] = []
     @Published var sleepSessions: [SleepSession] = []
     @Published var insights: [HealthInsight] = []
@@ -141,10 +152,18 @@ final class StressViewModel: ObservableObject {
         isLoading = true
         defer { isLoading = false }
 
+        usingRealData = false
+        usingImportedData = false
+
         if !forceMock {
             await healthStore.checkAuthorization()
             if healthStore.isAuthorized {
                 usingRealData = await loadRealSamples()
+            }
+            // HealthKit 拿不到时（免费账号侧载根本不给授权），退到本地导入的数据
+            if !usingRealData {
+                usingRealData = loadImportedSamples()
+                usingImportedData = usingRealData
             }
         }
 
@@ -152,6 +171,8 @@ final class StressViewModel: ObservableObject {
             samples = MockDataProvider.generateSamples(days: 365)
             dataSourceLabel = "演示数据 · 授权后自动切换"
         }
+
+        diagImportedCount = LocalSampleStore.count
 
         // 习惯：优先读持久化记录；首次使用时用演示数据打底并落盘，之后重启不丢
         let persisted = SharedDataStore.loadHabits()
@@ -245,10 +266,108 @@ final class StressViewModel: ObservableObject {
     }
 
     /// 请求 HealthKit 授权并重新加载。
+    ///
+    /// 关键在于：requestAuthorization 不抛错 ≠ 用户同意了。缺少 HealthKit entitlement 时
+    /// 它往往是静默返回，系统面板根本不出现。所以这里必须把「读到了多少」回显到界面，
+    /// 否则用户看到的就是"点了没反应"。
     func enableHealthKit() async {
+        await requestHealthAccess()
+    }
+
+    /// 请求健康授权，并把结果如实反馈（成功 / 失败原因 / 什么都没发生）。
+    func requestHealthAccess() async {
+        guard !isRequestingAuth else { return }
+        isRequestingAuth = true
+        authMessage = nil
+        healthStore.authorizationError = nil
+        healthStore.lastQueryError = nil
+
         await healthStore.requestAuthorization()
-        usingRealData = false
+        await refreshDiagnostics()
+
+        if let error = healthStore.authorizationError {
+            authMessage = "授权失败：\(error)"
+        } else if let queryError = healthStore.lastQueryError {
+            authMessage = "读取被系统拒绝：\(queryError)"
+        } else if diagHRVDays == 0 && diagRHRDays == 0 && diagHRCount == 0 {
+            authMessage = "系统没有弹出授权面板，也没读到任何数据。免费 Apple ID 侧载的 App 拿不到 HealthKit 权限，这是苹果的账号限制，不是 App 的问题。请用下面的「导入健康数据」，一样能拿到真实的 HRV 与静息心率。"
+        } else {
+            authMessage = "已连接：HRV \(diagHRVDays) 天、静息心率 \(diagRHRDays) 天、心率 \(diagHRCount) 条"
+        }
+
         await load()
+        isRequestingAuth = false
+    }
+
+    /// 刷新诊断计数（设置页展示用）。
+    func refreshDiagnostics() async {
+        let hrv = await healthStore.readHRVDaily(days: 365)
+        diagHRVDays = hrv.count
+        let rhr = await healthStore.readRestingHRDaily(days: 365)
+        diagRHRDays = rhr.count
+        let hr = await healthStore.readHeartRateSamples(days: 7)
+        diagHRCount = hr.count
+        diagImportedCount = LocalSampleStore.count
+    }
+
+    // MARK: - 导入真实数据（不依赖 HealthKit 授权）
+
+    /// 从「健康」App 导出的 export.xml 导入读数。返回给用户看的结果文案。
+    func importHealthExport(url: URL) async -> String {
+        let result = await Task.detached(priority: .userInitiated) {
+            HealthExportParser.parse(url: url)
+        }.value
+
+        if let error = result.error, result.readings.isEmpty {
+            return error
+        }
+        let added = LocalSampleStore.append(result.readings)
+        await load()
+        await refreshDiagnostics()
+
+        if added == 0 {
+            return "这些记录之前已经导入过了（共 \(result.hrvCount) 条 HRV、\(result.restingHRCount) 条静息心率）"
+        }
+        return "导入成功：新增 \(added) 条读数（HRV \(result.hrvCount) 条、静息心率 \(result.restingHRCount) 条）"
+    }
+
+    /// 清空已导入的读数。
+    func clearImportedData() async {
+        LocalSampleStore.clear()
+        await load()
+        await refreshDiagnostics()
+    }
+
+    /// 处理 pressurewatch://ingest?hrv=48&rhr=68&t=<Unix 时间戳>
+    ///
+    /// 快捷指令可以每天读一次 HealthKit（快捷指令自己是有权限的），把结果打开这个链接写进来，
+    /// 等于在免费账号下实现了半自动的真实数据采集。
+    func handleIncomingURL(_ url: URL) async {
+        guard url.scheme?.lowercased() == "pressurewatch" else { return }
+        let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        func number(_ name: String) -> Double? {
+            guard let text = components?.queryItems?.first(where: { $0.name == name })?.value else { return nil }
+            return Double(text)
+        }
+        let hrv = number("hrv")
+        let rhr = number("rhr")
+        guard hrv != nil || rhr != nil else { return }
+
+        let stamp = number("t").map { Date(timeIntervalSince1970: $0) } ?? Date()
+        LocalSampleStore.append([ImportedReading(timestamp: stamp, hrv: hrv, restingHR: rhr)])
+        await load()
+        await refreshDiagnostics()
+    }
+
+    /// 用本地导入的读数构造样本序列，条数不足 3 时返回 false 让调用方降级。
+    private func loadImportedSamples() -> Bool {
+        let items = LocalSampleStore.readings()
+        let readings = LocalSampleStore.stressReadings(from: items)
+        guard readings.count >= 3 else { return false }
+        samples = StressEngine.evaluateAll(readings)
+        dataSourceLabel = "导入的健康数据"
+        diagImportedCount = items.count
+        return true
     }
 
     /// 重新生成洞察。
