@@ -18,13 +18,14 @@ targets:
     platform: iOS
     settings:
       groups: [common]
-      PRODUCT_BUNDLE_IDENTIFIER: com.example.pressurewatch
-      PRODUCT_NAME: PressureWatch
-      DISPLAY_NAME: 压力表
-      GENERATE_INFOPLIST_FILE: false
-      INFOPLIST_FILE: iOS/Info.plist
-      TARGETED_DEVICE_FAMILY: "1,2"
-      IPHONEOS_DEPLOYMENT_TARGET: 17.0
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.pressurewatch
+        PRODUCT_NAME: PressureWatch
+        DISPLAY_NAME: 压力表
+        GENERATE_INFOPLIST_FILE: false
+        INFOPLIST_FILE: iOS/Info.plist
+        TARGETED_DEVICE_FAMILY: "1,2"
+        IPHONEOS_DEPLOYMENT_TARGET: 17.0
     sources:
       - iOS
       - Shared
