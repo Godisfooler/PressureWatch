@@ -38,9 +38,15 @@ struct DashboardView: View {
                     .foregroundColor(AppTheme.secondaryText(for: scheme))
             }
             Spacer()
-            Image(systemName: "waveform.path.ecg")
-                .font(.title2)
-                .foregroundColor(AppTheme.accent)
+            VStack(alignment: .trailing, spacing: 4) {
+                Image(systemName: vm.usingRealData ? "waveform.path.ecg" : "waveform.path.ecg")
+                    .font(.title2)
+                    .foregroundColor(AppTheme.accent)
+                Label(vm.usingRealData ? "真实数据" : "演示数据",
+                      systemImage: vm.usingRealData ? "checkmark.circle.fill" : "info.circle")
+                    .font(.caption2)
+                    .foregroundColor(vm.usingRealData ? .green : .orange)
+            }
         }
     }
 
