@@ -73,6 +73,14 @@ enum MockDataProvider {
                     value = Double.random(in: 0...3.5)
                 case .breathing:
                     value = Double.random(in: 0...20)
+                case .sunlight:
+                    value = Double.random(in: 0...45)
+                case .steps:
+                    value = Double.random(in: 3000...12000)
+                case .workout:
+                    value = isWeekend ? Double.random(in: 0...60) : Double.random(in: 0...30)
+                case .symptom:
+                    value = Double.random(in: 0...2)
                 }
                 entries.append(HabitEntry(date: day, type: type, value: round(value * 10) / 10))
             }
