@@ -18,21 +18,22 @@ targets:
     platform: iOS
     settings:
       groups: [common]
-      PRODUCT_BUNDLE_IDENTIFIER: com.example.pressurewatch
-      PRODUCT_NAME: PressureWatch
-      DISPLAY_NAME: 压力表
-      GENERATE_INFOPLIST_FILE: true
-      INFOPLIST_KEY_UIApplicationSceneManifest_Generation: true
-      INFOPLIST_KEY_UILaunchScreen_Generation: true
-      INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
-      INFOPLIST_KEY_NSHealthShareUsageDescription: "PressureWatch 读取心率变异性数据以评估身体压力。"
-      TARGETED_DEVICE_FAMILY: "1,2"
-      IPHONEOS_DEPLOYMENT_TARGET: 17.0
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.pressurewatch
+        PRODUCT_NAME: PressureWatch
+        DISPLAY_NAME: 压力表
+        GENERATE_INFOPLIST_FILE: false
+        INFOPLIST_FILE: iOS/Info.plist
+        CODE_SIGN_ENTITLEMENTS: iOS/PressureWatch.entitlements
+        TARGETED_DEVICE_FAMILY: "1,2"
+        IPHONEOS_DEPLOYMENT_TARGET: 17.0
     sources:
       - iOS
       - Shared
     dependencies:
       - target: PressureWatchWatch
+        embed: true
+      - target: PressureIOSWidget
         embed: true
 
   PressureWatchWatch:
@@ -40,12 +41,13 @@ targets:
     platform: watchOS
     settings:
       groups: [common]
-      PRODUCT_BUNDLE_IDENTIFIER: com.example.pressurewatch.watch
-      PRODUCT_NAME: PressureWatchWatch
-      DISPLAY_NAME: 压力表
-      GENERATE_INFOPLIST_FILE: true
-      WATCHOS_DEPLOYMENT_TARGET: 10.0
-      SDKROOT: watchos
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.pressurewatch.watch
+        PRODUCT_NAME: PressureWatchWatch
+        DISPLAY_NAME: 压力表
+        GENERATE_INFOPLIST_FILE: true
+        WATCHOS_DEPLOYMENT_TARGET: 10.0
+        SDKROOT: watchos
     sources:
       - Watch
       - Shared
@@ -58,12 +60,28 @@ targets:
     platform: watchOS
     settings:
       groups: [common]
-      PRODUCT_BUNDLE_IDENTIFIER: com.example.pressurewatch.watch.widget
-      PRODUCT_NAME: PressureWatchWidget
-      GENERATE_INFOPLIST_FILE: false
-      INFOPLIST_FILE: WatchWidget/Info.plist
-      WATCHOS_DEPLOYMENT_TARGET: 10.0
-      SDKROOT: watchos
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.pressurewatch.watch.widget
+        PRODUCT_NAME: PressureWatchWidget
+        GENERATE_INFOPLIST_FILE: false
+        INFOPLIST_FILE: WatchWidget/Info.plist
+        WATCHOS_DEPLOYMENT_TARGET: 10.0
+        SDKROOT: watchos
     sources:
       - WatchWidget
+      - Shared
+
+  PressureIOSWidget:
+    type: app-extension
+    platform: iOS
+    settings:
+      groups: [common]
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.pressurewatch.widget
+        PRODUCT_NAME: PressureIOSWidget
+        GENERATE_INFOPLIST_FILE: true
+        INFOPLIST_KEY_NSExtensionPointIdentifier: com.apple.widgetkit-extension
+        IPHONEOS_DEPLOYMENT_TARGET: 17.0
+    sources:
+      - iOSWidget
       - Shared
