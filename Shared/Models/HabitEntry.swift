@@ -7,6 +7,10 @@ enum HabitType: String, Codable, CaseIterable, Identifiable {
     case water
     case caffeine
     case breathing
+    case sunlight
+    case steps
+    case workout
+    case symptom
 
     var id: String { rawValue }
 
@@ -17,6 +21,10 @@ enum HabitType: String, Codable, CaseIterable, Identifiable {
         case .water:     return "喝水"
         case .caffeine:  return "咖啡因"
         case .breathing: return "呼吸练习"
+        case .sunlight:  return "晒太阳"
+        case .steps:     return "步数"
+        case .workout:   return "运动"
+        case .symptom:   return "症状"
         }
     }
 
@@ -27,6 +35,10 @@ enum HabitType: String, Codable, CaseIterable, Identifiable {
         case .water:     return "💧"
         case .caffeine:  return "☕"
         case .breathing: return "🧘"
+        case .sunlight:  return "☀️"
+        case .steps:     return "👟"
+        case .workout:   return "🏃"
+        case .symptom:   return "🩺"
         }
     }
 
@@ -37,6 +49,10 @@ enum HabitType: String, Codable, CaseIterable, Identifiable {
         case .water:     return "杯"
         case .caffeine:  return "杯"
         case .breathing: return "分钟"
+        case .sunlight:  return "分钟"
+        case .steps:     return "步"
+        case .workout:   return "分钟"
+        case .symptom:   return "次"
         }
     }
 
@@ -47,6 +63,10 @@ enum HabitType: String, Codable, CaseIterable, Identifiable {
         case .water:     return 0x0A84FF
         case .caffeine:  return 0xA28466
         case .breathing: return 0x30D158
+        case .sunlight:  return 0xFFD60A
+        case .steps:     return 0x32ADE6
+        case .workout:   return 0xFF375F
+        case .symptom:   return 0xBF5AF2
         }
     }
 
@@ -58,6 +78,10 @@ enum HabitType: String, Codable, CaseIterable, Identifiable {
         case .water:     return 8    // 8 杯水
         case .caffeine:  return 2    // 建议不超过 2 杯
         case .breathing: return 10   // 10 分钟
+        case .sunlight:  return 20   // 20 分钟
+        case .steps:     return 8000 // 8000 步
+        case .workout:   return 30   // 30 分钟
+        case .symptom:   return 0
         }
     }
 }
