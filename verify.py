@@ -110,9 +110,24 @@ def main():
     else:
         with open(yml_path, encoding='utf-8') as f:
             yml = f.read()
-        for folder in ['iOS', 'Shared', 'Watch', 'WatchWidget']:
+        for folder in ['iOS', 'Shared', 'Watch', 'WatchWidget', 'iOSWidget']:
             if f"- {folder}" not in yml:
                 errors.append(('project.yml', f'未包含源目录 {folder}'))
+
+    # 检查 IPA 工程配置覆盖
+    ipa_yml = os.path.join(ROOT, 'project-ipa.yml')
+    if not os.path.exists(ipa_yml):
+        errors.append(('project-ipa.yml', '缺失'))
+    else:
+        with open(ipa_yml, encoding='utf-8') as f:
+            content = f.read()
+        for folder in ['iOS', 'Shared']:
+            if f"- {folder}" not in content:
+                errors.append(('project-ipa.yml', f'未包含源目录 {folder}'))
+        if 'INFOPLIST_FILE' not in content:
+            errors.append(('project-ipa.yml', '未设置 INFOPLIST_FILE'))
+        if 'CODE_SIGN_ENTITLEMENTS' not in content:
+            errors.append(('project-ipa.yml', '未配置 HealthKit entitlements'))
 
     print()
     if errors:
