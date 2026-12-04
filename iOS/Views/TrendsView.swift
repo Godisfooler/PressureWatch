@@ -17,6 +17,7 @@ struct TrendsView: View {
 
                 pressureChart
                 hrvChart
+                monthHeatmap
                 summaryCards
                 Spacer(minLength: 20)
             }
@@ -117,6 +118,53 @@ struct TrendsView: View {
                     }
             }
             .frame(height: 180)
+        }
+        .padding(16)
+        .background(AppTheme.card(for: scheme))
+        .cornerRadius(20)
+    }
+
+    /// 月度压力方块图（对标 StressWatch 的日历热力图）。
+    private var monthHeatmap: some View {
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: Date())
+        let days = (0..<30).compactMap { offset -> (Date, Double)? in
+            guard let date = calendar.date(byAdding: .day, value: -offset, to: today) else { return nil }
+            let daySamples = vm.samples.filter { calendar.isDate($0.timestamp, inSameDayAs: date) }
+            guard !daySamples.isEmpty else { return nil }
+            let avg = daySamples.reduce(0) { $0 + $1.score } / Double(daySamples.count)
+            return (date, avg)
+        }
+
+        return VStack(alignment: .leading, spacing: 12) {
+            Text("压力日历（近 30 天）")
+                .font(.headline)
+                .foregroundColor(AppTheme.primaryText(for: scheme))
+
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 7), spacing: 6) {
+                ForEach(days, id: \.0) { date, score in
+                    let level = StressLevel.from(score: score)
+                    VStack(spacing: 2) {
+                        RoundedRectangle(cornerRadius: 5)
+                            .fill(level.color.opacity(0.85))
+                            .aspectRatio(1, contentMode: .fit)
+                            .overlay(
+                                Text("\(calendar.component(.day, from: date))")
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundColor(.white)
+                            )
+                    }
+                }
+            }
+
+            HStack(spacing: 12) {
+                ForEach(StressLevel.allCases) { level in
+                    HStack(spacing: 4) {
+                        RoundedRectangle(cornerRadius: 3).fill(level.color).frame(width: 10, height: 10)
+                        Text(level.title).font(.caption2).foregroundColor(.secondary)
+                    }
+                }
+            }
         }
         .padding(16)
         .background(AppTheme.card(for: scheme))
