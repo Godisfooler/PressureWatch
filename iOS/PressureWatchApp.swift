@@ -8,7 +8,7 @@ struct PressureWatchApp: App {
         WindowGroup {
             ContentView()
                 .environmentObject(vm)
-                .onAppear { vm.load() }
+                .onAppear { Task { await vm.load() } }
         }
     }
 }
