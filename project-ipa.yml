@@ -12,6 +12,7 @@ settingGroups:
     MARKETING_VERSION: 1.0
 
 # 独立 iOS 工程：不含 Watch App / Widget 依赖，专门用来产出可侧载的 IPA。
+# 接入真实 HealthKit：读取 HRV / 静息心率 / 睡眠 / 血氧 / 步数等。
 targets:
   PressureWatch:
     type: application
@@ -24,6 +25,7 @@ targets:
         DISPLAY_NAME: 压力表
         GENERATE_INFOPLIST_FILE: false
         INFOPLIST_FILE: iOS/Info.plist
+        CODE_SIGN_ENTITLEMENTS: iOS/PressureWatch.entitlements
         TARGETED_DEVICE_FAMILY: "1,2"
         IPHONEOS_DEPLOYMENT_TARGET: 17.0
     sources:
