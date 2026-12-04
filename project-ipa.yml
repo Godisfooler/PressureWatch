@@ -21,11 +21,8 @@ targets:
       PRODUCT_BUNDLE_IDENTIFIER: com.example.pressurewatch
       PRODUCT_NAME: PressureWatch
       DISPLAY_NAME: 压力表
-      GENERATE_INFOPLIST_FILE: true
-      INFOPLIST_KEY_UIApplicationSceneManifest_Generation: true
-      INFOPLIST_KEY_UILaunchScreen_Generation: true
-      INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
-      INFOPLIST_KEY_NSHealthShareUsageDescription: "PressureWatch 读取心率变异性数据以评估身体压力。"
+      GENERATE_INFOPLIST_FILE: false
+      INFOPLIST_FILE: iOS/Info.plist
       TARGETED_DEVICE_FAMILY: "1,2"
       IPHONEOS_DEPLOYMENT_TARGET: 17.0
     sources:
