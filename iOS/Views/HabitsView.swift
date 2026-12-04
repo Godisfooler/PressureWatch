@@ -88,8 +88,8 @@ struct HabitsView: View {
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: Date())
         return (0..<7).reversed().map { offset in
-            let day = calendar.date(byAdding: .day, value: -offset, to: today)!
-            let next = calendar.date(byAdding: .day, value: 1, to: day)!
+            let day = calendar.date(byAdding: .day, value: -offset, to: today) ?? today
+            let next = calendar.date(byAdding: .day, value: 1, to: day) ?? day
             let total = vm.habits
                 .filter { $0.type == type && $0.date >= day && $0.date < next }
                 .reduce(0) { $0 + $1.value }

@@ -48,9 +48,22 @@ struct AIInsightsView: View {
                         }
                     }
 
-                    // 洞察卡片
+                    // 洞察卡片：全部开放
                     ForEach(filtered) { insight in
                         insightCard(insight)
+                    }
+
+                    if filtered.isEmpty {
+                        VStack(spacing: 8) {
+                            Image(systemName: "sparkles")
+                                .font(.title2)
+                                .foregroundColor(.secondary)
+                            Text("这个分类暂时没有新建议")
+                                .font(.subheadline)
+                                .foregroundColor(.secondary)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 30)
                     }
 
                     // 免责声明

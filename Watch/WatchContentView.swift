@@ -26,7 +26,7 @@ struct WatchContentView: View {
                 }
 
                 Button {
-                    vm.refresh()
+                    Task { await vm.refresh() }
                 } label: {
                     Label("刷新", systemImage: "arrow.triangle.2.circlepath")
                         .font(.caption)
@@ -38,6 +38,6 @@ struct WatchContentView: View {
             }
         }
         .padding(.vertical, 8)
-        .onAppear { vm.load() }
+        .task { await vm.load() }
     }
 }

@@ -22,6 +22,10 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
+	<key>NSSupportsLiveActivitiesFrequentUpdates</key>
+	<true/>
 	<key>NSHealthShareUsageDescription</key>
 	<string>PressureWatch 读取心率变异性、静息心率、睡眠、血氧、步数等数据，用于评估身体压力并生成健康洞察。所有数据仅在你的设备上处理。</string>
 	<key>NSHealthUpdateUsageDescription</key>

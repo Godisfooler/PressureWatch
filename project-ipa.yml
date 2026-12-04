@@ -25,7 +25,7 @@ targets:
         DISPLAY_NAME: 压力表
         GENERATE_INFOPLIST_FILE: false
         INFOPLIST_FILE: iOS/Info.plist
-        CODE_SIGN_ENTITLEMENTS: iOS/PressureWatch.entitlements
+        CODE_SIGN_ENTITLEMENTS: iOS/PressureWatchIPA.entitlements
         TARGETED_DEVICE_FAMILY: "1,2"
         IPHONEOS_DEPLOYMENT_TARGET: 17.0
     sources:

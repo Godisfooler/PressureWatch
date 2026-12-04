@@ -129,6 +129,69 @@ enum InsightEngine {
                 icon: "leaf.fill"))
         }
 
+        // 血氧
+        if let o2 = avg({ $0.bloodOxygen }), o2 < 95 {
+            result.append(HealthInsight(
+                category: "血氧", title: "血氧饱和度偏低",
+                detail: "近两周平均血氧 \(String(format: "%.1f", o2))%，低于 95% 的健康区间。",
+                action: "观察是否伴随打鼾/睡眠呼吸暂停，持续偏低建议就医检查。",
+                icon: "lungs.fill"))
+        }
+
+        // 呼吸频率
+        if let resp = avg({ $0.respiratoryRate }), resp > 18 {
+            result.append(HealthInsight(
+                category: "呼吸", title: "呼吸频率偏快",
+                detail: "近两周平均呼吸频率 \(String(format: "%.1f", resp)) 次/分，高于静息参考值 12-18。",
+                action: "尝试缓慢腹式呼吸（吸 4 秒、呼 6 秒），有助于激活副交感神经。",
+                icon: "wind"))
+        }
+
+        // 体重趋势
+        let weightVals = recent.compactMap { $0.weight }.filter { $0 > 0 }
+        if weightVals.count >= 8, let first = weightVals.first, let last = weightVals.last {
+            let change = last - first
+            if abs(change) >= 2 {
+                result.append(HealthInsight(
+                    category: "体重", title: change > 0 ? "体重近期上升" : "体重近期下降",
+                    detail: "近两周体重变化 \(String(format: "%+.1f", change)) kg。",
+                    action: change > 0 ? "留意饮食热量与活动量的平衡，保持规律运动。" : "若非刻意减重，注意营养摄入与休息。",
+                    icon: "scalemass.fill"))
+            }
+        }
+
+        // 睡眠规律性（起床时间波动）
+        if sleep.count >= 7 {
+            let wakes = sleep.suffix(14).map { $0.end }
+            let hours = wakes.map { Calendar.current.component(.hour, from: $0) }
+            if let minH = hours.min(), let maxH = hours.max(), maxH - minH >= 3 {
+                result.append(HealthInsight(
+                    category: "睡眠", title: "作息不太规律",
+                    detail: "近两周起床时间波动 \(maxH - minH) 小时，生物钟不稳定会削弱 HRV。",
+                    action: "尽量固定起床时间（包括周末），比固定入睡时间更有效。",
+                    icon: "clock.fill"))
+            }
+        }
+
+        // 压力恢复趋势：最近 28 天的前半段 vs 后半段（days 按最新在前排序）
+        if days.count >= 14 {
+            let window = Array(days.prefix(28))
+            let half = window.count / 2
+            let earlier = Array(window[half...]).compactMap { $0.hrv }.filter { $0 > 0 }
+            let later = Array(window[..<half]).compactMap { $0.hrv }.filter { $0 > 0 }
+            if !earlier.isEmpty && !later.isEmpty {
+                let eAvg = earlier.reduce(0, +) / Double(earlier.count)
+                let lAvg = later.reduce(0, +) / Double(later.count)
+                if lAvg > eAvg * 1.08 {
+                    result.append(HealthInsight(
+                        category: "恢复", title: "恢复状态在变好",
+                        detail: "近期 HRV 较两周前提升 \(Int((lAvg / eAvg - 1) * 100))%，说明身体正在恢复。",
+                        action: "保持当前的作息与运动节奏，继续观察趋势。",
+                        icon: "arrow.up.right.circle.fill"))
+                }
+            }
+        }
+
         if result.isEmpty {
             result.append(HealthInsight(
                 category: "概览", title: "数据还在积累中",

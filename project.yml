@@ -10,7 +10,7 @@ settingGroups:
     SWIFT_VERSION: "5.0"
     CODE_SIGN_STYLE: Automatic
     CURRENT_PROJECT_VERSION: 1
-    MARKETING_VERSION: 1.0
+    MARKETING_VERSION: 1.1
 
 targets:
   PressureWatch:
@@ -48,6 +48,7 @@ targets:
         GENERATE_INFOPLIST_FILE: true
         WATCHOS_DEPLOYMENT_TARGET: 10.0
         SDKROOT: watchos
+        CODE_SIGN_ENTITLEMENTS: Watch/PressureWatchWatch.entitlements
     sources:
       - Watch
       - Shared
@@ -67,6 +68,7 @@ targets:
         INFOPLIST_FILE: WatchWidget/Info.plist
         WATCHOS_DEPLOYMENT_TARGET: 10.0
         SDKROOT: watchos
+        CODE_SIGN_ENTITLEMENTS: WatchWidget/PressureWatchWidget.entitlements
     sources:
       - WatchWidget
       - Shared
@@ -82,6 +84,7 @@ targets:
         GENERATE_INFOPLIST_FILE: true
         INFOPLIST_KEY_NSExtensionPointIdentifier: com.apple.widgetkit-extension
         IPHONEOS_DEPLOYMENT_TARGET: 17.0
+        CODE_SIGN_ENTITLEMENTS: iOSWidget/PressureIOSWidget.entitlements
     sources:
       - iOSWidget
       - Shared

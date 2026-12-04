@@ -30,8 +30,9 @@ final class HealthKitStore: ObservableObject {
         if let mindful = HKCategoryType.categoryType(forIdentifier: .mindfulSession) { types.insert(mindful) }
         if let resp = HKQuantityType.quantityType(forIdentifier: .respiratoryRate) { types.insert(resp) }
         #if os(iOS)
-        if #available(iOS 15.0, *) {
-            types.insert(HKCategoryType.categoryType(forIdentifier: .sleepAnalysis)!)
+        if #available(iOS 15.0, *),
+           let sleep = HKCategoryType.categoryType(forIdentifier: .sleepAnalysis) {
+            types.insert(sleep)
         }
         if let cycle = HKCategoryType.categoryType(forIdentifier: .menstrualFlow) { types.insert(cycle) }
         #endif
@@ -39,6 +40,8 @@ final class HealthKitStore: ObservableObject {
     }
 
     /// 请求 HealthKit 授权。必须在 Info.plist 里声明 NSHealthShareUsageDescription。
+    /// 注意：HealthKit 不公开"读权限是否已授予"，requestAuthorization 的 async 版本无返回值，
+    /// 因此请求后通过实际能否读到数据来推断（见 checkAuthorization）。
     func requestAuthorization() async {
         guard HKHealthStore.isHealthDataAvailable() else {
             authorizationError = "此设备不支持 HealthKit（需要 iPhone）"
@@ -46,26 +49,33 @@ final class HealthKitStore: ObservableObject {
         }
         do {
             try await store.requestAuthorization(toShare: [], read: Self.readTypes)
-            isAuthorized = true
             authorizationError = nil
+            // 请求已成功发起，授权结果由随后的实际读取决定
+            await checkAuthorization()
         } catch {
             authorizationError = error.localizedDescription
             isAuthorized = false
         }
     }
 
-    /// 静默检查是否已授权（不弹窗）。
+    /// 静默检查是否有可用的健康数据（不弹窗）。
+    /// HealthKit 不暴露读授权状态；对未授权类型查询会返回空，因此用"能否读到数据"推断。
     func checkAuthorization() async {
-        guard HKHealthStore.isHealthDataAvailable() else { return }
-        // HealthKit 没有公开的"是否已读授权"API，尝试读取一次来触发状态检查。
-        // 这里用最轻量的请求：读一条 HRV 样本。
-        guard let type = HKQuantityType.quantityType(forIdentifier: .heartRateVariabilitySDNN) else { return }
-        do {
-            let result = try await store.requestAuthorization(toShare: [], read: [type])
-            isAuthorized = result
-        } catch {
+        guard HKHealthStore.isHealthDataAvailable() else {
             isAuthorized = false
+            return
         }
+        // 放宽到 30 天：偶尔几天没戴表，不应该被误判成「未授权」
+        let hrv = await readHRVDaily(days: 30)
+        if !hrv.isEmpty {
+            isAuthorized = true
+            authorizationError = nil
+            return
+        }
+        // HRV 为空时再看心率：戴过表但最近没触发 HRV 采样，也比"完全没数据"多一个判断依据
+        let hr = await readHeartRateSamples(days: 7)
+        isAuthorized = !hr.isEmpty
+        authorizationError = isAuthorized ? "只读到心率数据，HRV 采样不足" : "未读到健康数据，请检查授权"
     }
 
     // MARK: - HRV / 静息心率
@@ -75,6 +85,16 @@ final class HealthKitStore: ObservableObject {
         guard let type = HKQuantityType.quantityType(forIdentifier: .heartRateVariabilitySDNN) else { return [] }
         let samples = await readQuantitySamples(type, days: days, unit: HKUnit.secondUnit(with: .milli))
         return aggregateByDay(samples)
+    }
+
+    /// 读取原始 HRV 样本（保留真实时间戳）。
+    ///
+    /// Apple Watch 的 HRV 是后台零星采集（Breathe、静息、随机测量），一天可能只有几次到几十次。
+    /// 「当前压力」必须用最近一条原始样本，用日聚合会得到今天 0 点的均值，等于在展示昨天的状态。
+    func readHRVSamples(days: Int = 2) async -> [(date: Date, value: Double)] {
+        guard let type = HKQuantityType.quantityType(forIdentifier: .heartRateVariabilitySDNN) else { return [] }
+        let samples = await readQuantitySamples(type, days: days, unit: HKUnit.secondUnit(with: .milli))
+        return samples.map { (date: $0.startDate, value: $0.value) }
     }
 
     /// 读取过去 N 天的静息心率（bpm），按天聚合。
@@ -150,23 +170,16 @@ final class HealthKitStore: ObservableObject {
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: Date())
 
-        async let hrvs = readHRVDaily(days: days)
-        async let rhrs = readRestingHRDaily(days: days)
-        async let steps = readQuantityDaily(.stepCount, days: days, unit: .count())
-        async let cals = readQuantityDaily(.activeEnergyBurned, days: days, unit: .kilocalorie())
-        async let oxygens = readQuantityDaily(.oxygenSaturation, days: days, unit: .percent())
-        async let weights = readQuantityDaily(.bodyMass, days: days, unit: .gramUnit(with: .kilo))
-        async let respiratory = readQuantityDaily(.respiratoryRate, days: days, unit: HKUnit.count().unitDivided(by: HKUnit.minute()))
-        async let mindfuls = readMindfulDaily(days: days)
-
-        let hrvValues = await hrvs
-        let rhrValues = await rhrs
-        let stepValues = await steps
-        let calValues = await cals
-        let o2Values = await oxygens
-        let weightValues = await weights
-        let respValues = await respiratory
-        let mindfulValues = await mindfuls
+        // 顺序读取：本类为 @MainActor，async let 子任务不继承 actor 隔离，
+        // 顺序 await 更稳妥（HealthKit 查询本身很快，无实质性能损失）。
+        let hrvValues = await readHRVDaily(days: days)
+        let rhrValues = await readRestingHRDaily(days: days)
+        let stepValues = await readQuantityDaily(.stepCount, days: days, unit: .count())
+        let calValues = await readQuantityDaily(.activeEnergyBurned, days: days, unit: .kilocalorie())
+        let o2Values = await readQuantityDaily(.oxygenSaturation, days: days, unit: .percent())
+        let weightValues = await readQuantityDaily(.bodyMass, days: days, unit: .gramUnit(with: .kilo))
+        let respValues = await readQuantityDaily(.respiratoryRate, days: days, unit: HKUnit.count().unitDivided(by: HKUnit.minute()))
+        let mindfulValues = await readMindfulDaily(days: days)
 
         let hrvMap = Dictionary(uniqueKeysWithValues: hrvValues.map { (calendar.startOfDay(for: $0.date), $0.value) })
         let rhrMap = Dictionary(uniqueKeysWithValues: rhrValues.map { (calendar.startOfDay(for: $0.date), $0.value) })
@@ -201,6 +214,49 @@ final class HealthKitStore: ObservableObject {
             d.sleepHours = sleepMap[date]
             return d
         }
+    }
+
+    // MARK: - 便捷：三端共享的真实压力结果
+
+    /// 直接读取真实健康数据并计算当前压力结果。
+    /// App / iOS 小组件 / Watch 三端共用，数据不足（未授权或样本太少）时返回 nil 让调用方降级。
+    /// - Parameter days: 回溯天数，用于建立个人基线。
+    func readCurrentStressResult(days: Int = 120) async -> StressResult? {
+        let calendar = Calendar.current
+
+        let hrvDaily = await readHRVDaily(days: days)
+        guard !hrvDaily.isEmpty else { return nil }
+
+        let rhrDaily = await readRestingHRDaily(days: days)
+        let rhrMap = Dictionary(uniqueKeysWithValues: rhrDaily.map { (calendar.startOfDay(for: $0.date), $0.value) })
+        // 静息心率缺失（某天没戴表）时用历史均值兜底，避免整天没有分数
+        let rhrMean = rhrDaily.isEmpty
+            ? 65
+            : rhrDaily.map { $0.value }.reduce(0, +) / Double(rhrDaily.count)
+
+        // 最近 48 小时的原始样本 —— 比日聚合更接近「现在」
+        let recent = await readHRVSamples(days: 2)
+        let recentDays = Set(recent.map { calendar.startOfDay(for: $0.date) })
+
+        var readings: [(timestamp: Date, hrv: Double, restingHR: Double)] = []
+        for d in hrvDaily {
+            let day = calendar.startOfDay(for: d.date)
+            if recentDays.contains(day) { continue }   // 有细粒度样本的日子，用原始点代替日均
+            readings.append((timestamp: day, hrv: d.value, restingHR: rhrMap[day] ?? rhrMean))
+        }
+        for s in recent {
+            let day = calendar.startOfDay(for: s.date)
+            readings.append((timestamp: s.date, hrv: s.value, restingHR: rhrMap[day] ?? rhrMean))
+        }
+        readings.sort { $0.timestamp < $1.timestamp }
+
+        // 3 条样本就能出分：基线不稳由 StressBaseline 的标准差下限兜底，
+        // 不再要求「满 14 天」——否则刚戴表的两周只能看到演示数据。
+        guard readings.count >= 3, let last = readings.last else { return nil }
+
+        let samples = StressEngine.evaluateAll(readings)
+        let baseline = StressBaseline.from(samples: samples)
+        return StressEngine.evaluate(hrv: last.hrv, restingHR: last.restingHR, baseline: baseline)
     }
 
     // MARK: - 内部工具

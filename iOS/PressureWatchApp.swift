@@ -8,7 +8,11 @@ struct PressureWatchApp: App {
         WindowGroup {
             ContentView()
                 .environmentObject(vm)
-                .onAppear { Task { await vm.load() } }
+                .task {
+                    await vm.load()
+                    // 首次进入时准备本地通知（压力预警），失败不影响主流程
+                    await StressAlertCenter.shared.prepare()
+                }
         }
     }
 }

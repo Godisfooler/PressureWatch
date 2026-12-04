@@ -1,23 +1,36 @@
 import SwiftUI
 import Charts
 
-/// 趋势页 —— 压力分数曲线 + HRV 曲线 + 周期切换 + 统计摘要。
+/// 趋势页 —— 压力曲线 + HRV + 月历热力图 + 日内节律 + 指标相关性。
+///
+/// 这一页对应 StressWatch 里最「值钱」的部分：不是看今天多少分，
+/// 而是看清自己的压力节律、和哪些生活方式真正相关。
 struct TrendsView: View {
     @ObservedObject var vm: StressViewModel
     @Environment(\.colorScheme) private var scheme
+
+    @State private var monthOffset = 0
 
     var body: some View {
         ScrollView {
             VStack(spacing: 20) {
                 header
+
                 Picker("周期", selection: $vm.selectedPeriod) {
-                    ForEach(TrendPeriod.allCases) { Text($0.rawValue).tag($0) }
+                    ForEach(TrendPeriod.allCases) { period in
+                        Text(period.rawValue).tag(period)
+                    }
                 }
                 .pickerStyle(.segmented)
 
                 pressureChart
                 hrvChart
-                monthHeatmap
+                calendarHeatmap
+                hourlyRhythm
+                weekdayRhythm
+                if !vm.correlations.isEmpty {
+                    correlationCard
+                }
                 summaryCards
                 Spacer(minLength: 20)
             }
@@ -26,6 +39,8 @@ struct TrendsView: View {
         }
         .background(AppTheme.background(for: scheme).ignoresSafeArea())
     }
+
+    // MARK: - 头部
 
     private var header: some View {
         HStack(alignment: .firstTextBaseline) {
@@ -41,11 +56,25 @@ struct TrendsView: View {
         }
     }
 
+    // MARK: - 压力曲线
+
     private var pressureChart: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("压力分数走势")
-                .font(.headline)
-                .foregroundColor(AppTheme.primaryText(for: scheme))
+        let forecast = vm.selectedPeriod == .day ? vm.forecast : []
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("压力分数走势")
+                    .font(.headline)
+                    .foregroundColor(AppTheme.primaryText(for: scheme))
+                Spacer()
+                if !forecast.isEmpty {
+                    HStack(spacing: 4) {
+                        Capsule().fill(AppTheme.accent.opacity(0.5)).frame(width: 14, height: 2)
+                        Text("预测")
+                            .font(.caption2)
+                            .foregroundColor(AppTheme.secondaryText(for: scheme))
+                    }
+                }
+            }
 
             Chart {
                 ForEach(vm.trendPoints) { point in
@@ -56,7 +85,7 @@ struct TrendsView: View {
                         )
                         .foregroundStyle(
                             LinearGradient(
-                                colors: [point.level?.color.opacity(0.35) ?? .clear, .clear],
+                                colors: [point.level?.color.opacity(0.32) ?? .clear, .clear],
                                 startPoint: .top,
                                 endPoint: .bottom
                             )
@@ -71,19 +100,34 @@ struct TrendsView: View {
                         .symbolSize(30)
                     }
                 }
+
+                // 预测段：虚线延伸
+                ForEach(Array(forecast.enumerated()), id: \.offset) { _, point in
+                    LineMark(
+                        x: .value("时间", point.date),
+                        y: .value("压力", point.score),
+                        series: .value("类型", "预测")
+                    )
+                    .foregroundStyle(AppTheme.accent.opacity(0.65))
+                    .lineStyle(StrokeStyle(lineWidth: 2, dash: [4, 4]))
+                    PointMark(
+                        x: .value("时间", point.date),
+                        y: .value("压力", point.score)
+                    )
+                    .foregroundStyle(AppTheme.accent.opacity(0.7))
+                }
             }
             .frame(height: 220)
             .chartYScale(domain: 0...100)
             .chartYAxis {
-                AxisMarks(position: .leading, values: [0, 25, 50, 75, 100]) { value in
+                AxisMarks(position: .leading, values: [0, 25, 50, 75, 100]) { _ in
                     AxisGridLine().foregroundStyle(.gray.opacity(0.2))
                     AxisValueLabel().foregroundStyle(.secondary)
                 }
             }
             .chartXAxis {
                 AxisMarks(values: .automatic(desiredCount: 6)) { _ in
-                    AxisValueLabel()
-                        .foregroundStyle(.secondary)
+                    AxisValueLabel().foregroundStyle(.secondary)
                 }
             }
         }
@@ -91,6 +135,8 @@ struct TrendsView: View {
         .background(AppTheme.card(for: scheme))
         .cornerRadius(20)
     }
+
+    // MARK: - HRV
 
     private var hrvChart: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -124,35 +170,58 @@ struct TrendsView: View {
         .cornerRadius(20)
     }
 
-    /// 月度压力方块图（对标 StressWatch 的日历热力图）。
-    private var monthHeatmap: some View {
-        let calendar = Calendar.current
-        let today = calendar.startOfDay(for: Date())
-        let days = (0..<30).compactMap { offset -> (Date, Double)? in
-            guard let date = calendar.date(byAdding: .day, value: -offset, to: today) else { return nil }
-            let daySamples = vm.samples.filter { calendar.isDate($0.timestamp, inSameDayAs: date) }
-            guard !daySamples.isEmpty else { return nil }
-            let avg = daySamples.reduce(0) { $0 + $1.score } / Double(daySamples.count)
-            return (date, avg)
-        }
+    // MARK: - 月历热力图
 
-        return VStack(alignment: .leading, spacing: 12) {
-            Text("压力日历（近 30 天）")
-                .font(.headline)
-                .foregroundColor(AppTheme.primaryText(for: scheme))
+    private var calendarHeatmap: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("压力日历")
+                    .font(.headline)
+                    .foregroundColor(AppTheme.primaryText(for: scheme))
+                Spacer()
+                Button {
+                    monthOffset -= 1
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.caption.weight(.semibold))
+                }
+                .disabled(monthOffset <= -11)
+
+                Text(monthTitle)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundColor(AppTheme.primaryText(for: scheme))
+                    .frame(minWidth: 92)
+
+                Button {
+                    monthOffset += 1
+                } label: {
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                }
+                .disabled(monthOffset >= 0)
+            }
+            .foregroundColor(AppTheme.accent)
 
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 7), spacing: 6) {
-                ForEach(days, id: \.0) { date, score in
-                    let level = StressLevel.from(score: score)
-                    VStack(spacing: 2) {
-                        RoundedRectangle(cornerRadius: 5)
-                            .fill(level.color.opacity(0.85))
-                            .aspectRatio(1, contentMode: .fit)
-                            .overlay(
-                                Text("\(calendar.component(.day, from: date))")
-                                    .font(.caption2.weight(.semibold))
-                                    .foregroundColor(.white)
-                            )
+                ForEach(["一", "二", "三", "四", "五", "六", "日"], id: \.self) { d in
+                    Text(d)
+                        .font(.caption2)
+                        .foregroundColor(AppTheme.secondaryText(for: scheme))
+                }
+                ForEach(calendarCells) { cell in
+                    if let date = cell.date {
+                        VStack(spacing: 0) {
+                            RoundedRectangle(cornerRadius: 6)
+                                .fill(cell.color.opacity(cell.score == nil ? 0.10 : 0.85))
+                                .aspectRatio(1, contentMode: .fit)
+                                .overlay(
+                                    Text("\(Calendar.current.component(.day, from: date))")
+                                        .font(.caption2.weight(.semibold))
+                                        .foregroundColor(cell.score == nil ? AppTheme.secondaryText(for: scheme) : .white)
+                                )
+                        }
+                    } else {
+                        Color.clear.aspectRatio(1, contentMode: .fit)
                     }
                 }
             }
@@ -170,6 +239,192 @@ struct TrendsView: View {
         .background(AppTheme.card(for: scheme))
         .cornerRadius(20)
     }
+
+    private struct CalendarCell: Identifiable {
+        let id: Int
+        let date: Date?
+        let score: Double?
+        var color: Color {
+            guard let score else { return .gray }
+            return StressLevel.from(score: score).color
+        }
+    }
+
+    private var monthTitle: String {
+        let calendar = Calendar.current
+        let anchor = calendar.date(byAdding: .month, value: monthOffset, to: Date()) ?? Date()
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "zh_CN")
+        f.dateFormat = "yyyy 年 M 月"
+        return f.string(from: anchor)
+    }
+
+    /// 生成「周一起始」的月历格子，前置补空格。
+    private var calendarCells: [CalendarCell] {
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: Date())
+        let anchor = calendar.date(byAdding: .month, value: monthOffset, to: today) ?? today
+        let comps = calendar.dateComponents([.year, .month], from: anchor)
+        guard let firstOfMonth = calendar.date(from: comps),
+              let range = calendar.range(of: .day, in: .month, for: firstOfMonth) else { return [] }
+
+        let firstWeekday = calendar.component(.weekday, from: firstOfMonth) // 1 = 周日
+        let leading = (firstWeekday + 5) % 7   // 周一为 0
+
+        var cells: [CalendarCell] = []
+        var index = 0
+        for _ in 0..<leading {
+            cells.append(CalendarCell(id: index, date: nil, score: nil))
+            index += 1
+        }
+        for day in range {
+            let date = calendar.date(byAdding: .day, value: day - 1, to: firstOfMonth) ?? firstOfMonth
+            let daySamples = vm.samples.filter { calendar.isDate($0.timestamp, inSameDayAs: date) }
+            let score: Double? = daySamples.isEmpty
+                ? nil
+                : daySamples.reduce(0) { $0 + $1.score } / Double(daySamples.count)
+            cells.append(CalendarCell(id: index, date: date, score: score))
+            index += 1
+        }
+        return cells
+    }
+
+    // MARK: - 日内节律
+
+    private var hourlyRhythm: some View {
+        let profile = vm.hourlyProfile
+        let peak = PatternAnalyzer.peakHours(profile, limit: 1).first
+        let calm = PatternAnalyzer.calmHours(profile, limit: 1).first
+
+        return VStack(alignment: .leading, spacing: 12) {
+            Text("一天里什么时候最紧绷")
+                .font(.headline)
+                .foregroundColor(AppTheme.primaryText(for: scheme))
+
+            Chart {
+                ForEach(profile) { stat in
+                    BarMark(
+                        x: .value("小时", stat.hour),
+                        y: .value("平均压力", stat.avgScore)
+                    )
+                    .foregroundStyle(stat.level.color.opacity(stat.samples > 0 ? 0.85 : 0.15))
+                    .cornerRadius(3)
+                }
+                if let peak {
+                    RuleMark(x: .value("峰值", peak.hour))
+                        .foregroundStyle(.orange.opacity(0.5))
+                        .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                }
+            }
+            .frame(height: 150)
+            .chartYScale(domain: 0...100)
+            .chartXAxis {
+                AxisMarks(values: [0, 6, 12, 18, 23]) { value in
+                    AxisValueLabel {
+                        if let h = value.as(Int.self) { Text("\(h)时").font(.caption2) }
+                    }
+                    .foregroundStyle(.secondary)
+                }
+            }
+            .chartYAxis {
+                AxisMarks(position: .leading, values: [0, 50, 100]) { _ in
+                    AxisGridLine().foregroundStyle(.gray.opacity(0.18))
+                    AxisValueLabel().foregroundStyle(.secondary)
+                }
+            }
+
+            if let peak, let calm {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("最容易紧绷：\(peak.hour)：00 - \(peak.hour + 1)：00（平均 \(Int(peak.avgScore.rounded())) 分）")
+                        .font(.caption)
+                        .foregroundColor(.orange)
+                    Text("最放松：\(calm.hour)：00 - \(calm.hour + 1)：00（平均 \(Int(calm.avgScore.rounded())) 分）")
+                        .font(.caption)
+                        .foregroundColor(.green)
+                }
+            }
+        }
+        .padding(16)
+        .background(AppTheme.card(for: scheme))
+        .cornerRadius(20)
+    }
+
+    // MARK: - 周内节律
+
+    private var weekdayRhythm: some View {
+        let profile = vm.weekdayProfile
+        // 以周一开头显示
+        let ordered = [2, 3, 4, 5, 6, 7, 1].compactMap { w in profile.first { $0.weekday == w } }
+
+        return VStack(alignment: .leading, spacing: 12) {
+            Text("一周里的压力分布")
+                .font(.headline)
+                .foregroundColor(AppTheme.primaryText(for: scheme))
+
+            Chart {
+                ForEach(ordered) { stat in
+                    BarMark(
+                        x: .value("星期", stat.label),
+                        y: .value("平均压力", stat.avgScore)
+                    )
+                    .foregroundStyle(StressLevel.from(score: stat.avgScore).color.opacity(0.85))
+                    .cornerRadius(5)
+                }
+            }
+            .frame(height: 130)
+            .chartYScale(domain: 0...100)
+            .chartYAxis {
+                AxisMarks(position: .leading, values: [0, 50, 100]) { _ in
+                    AxisGridLine().foregroundStyle(.gray.opacity(0.18))
+                    AxisValueLabel().foregroundStyle(.secondary)
+                }
+            }
+        }
+        .padding(16)
+        .background(AppTheme.card(for: scheme))
+        .cornerRadius(20)
+    }
+
+    // MARK: - 相关性
+
+    private var correlationCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("什么在影响你的压力")
+                .font(.headline)
+                .foregroundColor(AppTheme.primaryText(for: scheme))
+
+            ForEach(vm.correlations.prefix(4)) { item in
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack {
+                        Text(item.title)
+                            .font(.subheadline.weight(.medium))
+                            .foregroundColor(AppTheme.primaryText(for: scheme))
+                        Spacer()
+                        Text("\(item.strengthText) \(item.percentText)")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundColor(abs(item.r) >= 0.4 ? .orange : AppTheme.secondaryText(for: scheme))
+                    }
+                    Text(item.explanation)
+                        .font(.caption)
+                        .foregroundColor(AppTheme.secondaryText(for: scheme))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if item.id != vm.correlations.prefix(4).last?.id {
+                    Divider()
+                }
+            }
+
+            Text("相关性只说明同步变化，不代表因果；样本基于最近 90 天。")
+                .font(.caption2)
+                .foregroundColor(AppTheme.secondaryText(for: scheme))
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(AppTheme.card(for: scheme))
+        .cornerRadius(20)
+    }
+
+    // MARK: - 摘要
 
     private var summaryCards: some View {
         let relevant = Array(vm.samples.suffix(periodSampleCount))

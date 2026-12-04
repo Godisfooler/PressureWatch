@@ -1,9 +1,9 @@
 import SwiftUI
 
-/// 主导航 —— 对标 StressWatch 的完整功能布局。
+/// 主导航 —— 对标 StressWatch 的功能布局。
+/// 5 个 Tab（iOS 超过 5 个会折叠进「更多」），设置放在仪表盘右上角。
 struct ContentView: View {
     @EnvironmentObject var vm: StressViewModel
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         TabView {

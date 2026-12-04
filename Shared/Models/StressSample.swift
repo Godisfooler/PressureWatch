@@ -39,11 +39,15 @@ struct StressBaseline: Codable, Hashable {
     static func from(samples: [StressSample]) -> StressBaseline {
         let hrvs = samples.map { $0.hrv }
         let hrs = samples.map { $0.restingHR }
+        let hrvMean = mean(hrvs)
+        let hrMean = mean(hrs)
+        // 样本很少时标准差会趋近 0，直接把 z 分数放大到失真（一次 5ms 的波动就变成 5σ）。
+        // 因此给标准差设一个与均值挂钩的下限：刚戴表头几天也不会出现满屏极端分数。
         return StressBaseline(
-            hrvMean: mean(hrvs),
-            hrvSD: max(standardDeviation(hrvs), 1.0),
-            hrMean: mean(hrs),
-            hrSD: max(standardDeviation(hrs), 1.0)
+            hrvMean: hrvMean,
+            hrvSD: max(standardDeviation(hrvs), max(hrvMean * 0.10, 4.0)),
+            hrMean: hrMean,
+            hrSD: max(standardDeviation(hrs), max(hrMean * 0.06, 3.0))
         )
     }
 

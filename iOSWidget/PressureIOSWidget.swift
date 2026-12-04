@@ -3,7 +3,6 @@ import SwiftUI
 
 /// iOS 桌面小组件 —— 对标 StressWatch 的手机桌面小组件。
 /// 显示压力分数 + 泡泡 + HRV，支持小/中/大三种尺寸。
-@main
 struct PressureIOSWidget: Widget {
     let kind: String = "PressureIOSWidget"
 
@@ -12,8 +11,11 @@ struct PressureIOSWidget: Widget {
             IOSPressureWidgetView(entry: entry)
         }
         .configurationDisplayName("压力泡泡")
-        .description("桌面即看当前压力状态与 HRV")
-        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+        .description("桌面与锁屏即看当前压力状态与 HRV")
+        .supportedFamilies([
+            .systemSmall, .systemMedium, .systemLarge,
+            .accessoryCircular, .accessoryRectangular, .accessoryInline
+        ])
     }
 }
 
@@ -33,19 +35,31 @@ struct IOSPressureTimelineProvider: TimelineProvider {
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<IOSPressureEntry>) -> Void) {
         let now = Date()
-        let result = sample()
+        // 与主 App 共享同一份压力快照（真实数据）；无快照时降级模拟。
+        let result: StressResult
+        if let snapshot = SharedDataStore.loadSnapshot() {
+            result = StressResult(score: snapshot.score, level: snapshot.level,
+                                  hrv: snapshot.hrv, restingHR: snapshot.restingHR,
+                                  hrvZ: snapshot.hrvZ, hrZ: snapshot.hrZ)
+        } else {
+            result = sample()
+        }
         var entries: [IOSPressureEntry] = []
         for i in 0..<24 {
-            let date = Calendar.current.date(byAdding: .hour, value: i, to: now)!
+            let date = Calendar.current.date(byAdding: .hour, value: i, to: now) ?? now
             entries.append(IOSPressureEntry(date: date, result: result))
         }
-        completion(Timeline(entries: entries, policy: .atEnd))
+        // 每 30 分钟刷新一次，让主 App 有机会写入更新的快照
+        let policy: TimelineReloadPolicy = .after(Calendar.current.date(byAdding: .minute, value: 30, to: now) ?? now)
+        completion(Timeline(entries: entries, policy: policy))
     }
 
     private func sample() -> StressResult {
         let samples = MockDataProvider.generateSamples(days: 2)
         let baseline = StressBaseline.from(samples: samples)
-        let s = samples.last!
+        guard let s = samples.last else {
+            return StressEngine.evaluate(hrv: baseline.hrvMean, restingHR: baseline.hrMean, baseline: baseline)
+        }
         return StressEngine.evaluate(hrv: s.hrv, restingHR: s.restingHR, baseline: baseline)
     }
 }
@@ -56,9 +70,49 @@ struct IOSPressureWidgetView: View {
 
     var body: some View {
         switch family {
-        case .systemSmall: smallView
-        case .systemMedium: mediumView
-        default: largeView
+        case .systemSmall:
+            smallView.containerBackground(for: .widget) { Color(.systemBackground) }
+        case .systemMedium:
+            mediumView.containerBackground(for: .widget) { Color(.systemBackground) }
+        case .systemLarge:
+            largeView.containerBackground(for: .widget) { Color(.systemBackground) }
+        case .accessoryCircular:
+            accessoryCircular
+        case .accessoryRectangular:
+            accessoryRectangular
+        case .accessoryInline:
+            Text("压力 \(Int(entry.result.score)) · \(entry.result.level.title)")
+        default:
+            mediumView.containerBackground(for: .widget) { Color(.systemBackground) }
+        }
+    }
+
+    /// 锁屏圆形小部件 —— 一眼看到压力分。
+    private var accessoryCircular: some View {
+        Gauge(value: min(max(entry.result.score, 0), 100), in: 0...100) {
+            Text("压")
+        } currentValueLabel: {
+            Text("\(Int(entry.result.score))")
+                .font(.system(size: 15, weight: .bold, design: .rounded))
+        }
+        .gaugeStyle(.accessoryCircular)
+        .tint(entry.result.level.color)
+    }
+
+    /// 锁屏条形小部件 —— 分数 + 等级 + HRV。
+    private var accessoryRectangular: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 4) {
+                Image(systemName: "waveform.path.ecg")
+                    .font(.caption2)
+                Text("压力 \(Int(entry.result.score))")
+                    .font(.headline)
+            }
+            Text(entry.result.level.title)
+                .font(.caption2)
+            Text("HRV \(Int(entry.result.hrv)) ms · 心率 \(Int(entry.result.restingHR))")
+                .font(.caption2)
+                .opacity(0.75)
         }
     }
 

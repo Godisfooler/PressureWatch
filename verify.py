@@ -129,6 +129,35 @@ def main():
         if 'CODE_SIGN_ENTITLEMENTS' not in content:
             errors.append(('project-ipa.yml', '未配置 HealthKit entitlements'))
 
+    # 检查关键新文件存在（真实数据源 / 共享层 / 设置 / 洞察）
+    required_files = [
+        'Shared/Health/HealthKitStore.swift',
+        'Shared/Data/SharedDataStore.swift',
+        'Shared/Engine/InsightEngine.swift',
+        'Shared/Models/HealthModels.swift',
+        'iOS/Views/SettingsView.swift',
+        'iOS/Views/DataExporter.swift',
+        'iOS/Views/BreathingView.swift',
+        'iOS/PressureWatch.entitlements',
+        'iOS/PressureWatchIPA.entitlements',
+        'iOSWidget/PressureIOSWidget.entitlements',
+        'Watch/PressureWatchWatch.entitlements',
+        'WatchWidget/PressureWatchWidget.entitlements',
+    ]
+    for rel in required_files:
+        if not os.path.exists(os.path.join(ROOT, rel)):
+            errors.append((rel, '缺失（真实数据/共享层关键文件）'))
+
+    # 检查所有 entitlements 里的 App Group 一致
+    group_id = 'group.com.example.pressurewatch'
+    for ent in ['iOS/PressureWatch.entitlements', 'iOSWidget/PressureIOSWidget.entitlements',
+                'Watch/PressureWatchWatch.entitlements', 'WatchWidget/PressureWatchWidget.entitlements']:
+        p = os.path.join(ROOT, ent)
+        if os.path.exists(p):
+            with open(p, encoding='utf-8') as f:
+                if group_id not in f.read():
+                    errors.append((ent, f'未声明 App Group {group_id}'))
+
     print()
     if errors:
         print(f"发现 {len(errors)} 个问题：")

@@ -1,0 +1,1223 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>压力表 · 交互预览</title>
+<style>
+  :root{
+    --bg:#0E1014; --card:#1A1D24; --card2:#22262F; --line:rgba(255,255,255,.08);
+    --txt:#FFFFFF; --sub:#989AA5;
+    --accent:#7D5FFF; --accent2:#4F8BFF;
+    --green:#34C759; --blue:#0A84FF; --orange:#FF9F0A; --red:#FF453A; --purple:#BF5AF2;
+    --indigo:#5E5CE6; --teal:#30D158;
+    --cur:#FF9F0A; --cur-soft:rgba(255,159,10,.28);
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0}
+  body{
+    background:radial-gradient(1100px 620px at 50% -12%, #1d2130 0%, #0b0d11 52%, #07080a 100%);
+    min-height:100vh; color:#fff;
+    font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Microsoft YaHei",sans-serif;
+    display:flex; flex-direction:column; align-items:center;
+    padding:26px 16px 70px;
+  }
+  .head{text-align:center; max-width:560px; margin-bottom:22px}
+  .head h1{margin:0; font-size:20px; font-weight:700; letter-spacing:.2px}
+  .head p{margin:8px 0 0; font-size:13px; line-height:1.6; color:#8b8e99}
+
+  /* ===== 设备外框 ===== */
+  .frame{
+    padding:11px; border-radius:60px;
+    background:linear-gradient(160deg,#3a3f4b,#14161b 40%,#2b2f38 75%,#0c0e12);
+    box-shadow:0 40px 90px -20px rgba(0,0,0,.85), 0 0 0 1px rgba(255,255,255,.07),
+               inset 0 1px 2px rgba(255,255,255,.25);
+  }
+  .screen{
+    position:relative; width:390px; height:844px; border-radius:50px;
+    overflow:hidden; background:var(--bg);
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,.06);
+  }
+  .layer{position:absolute; inset:0; display:none}
+  .layer.show{display:block}
+
+  .statusbar{
+    position:absolute; top:0; left:0; right:0; height:52px; z-index:40;
+    display:flex; align-items:center; justify-content:space-between;
+    padding:0 30px; padding-top:6px; font-size:15px; font-weight:600;
+    color:#fff; pointer-events:none;
+  }
+  .sicons{display:flex; align-items:center; gap:5px}
+  .island{
+    position:absolute; top:11px; left:50%; transform:translateX(-50%);
+    width:122px; height:35px; background:#000; border-radius:20px; z-index:41;
+  }
+
+  /* ===== 滚动区 ===== */
+  .pages{position:absolute; top:0; bottom:76px; left:0; right:0; overflow-y:auto; overflow-x:hidden;
+    scrollbar-width:none; -webkit-overflow-scrolling:touch}
+  .pages::-webkit-scrollbar{display:none}
+  .tabpage{display:none; padding:64px 20px 24px; animation:fadein .28s ease}
+  .tabpage.show{display:block}
+  @keyframes fadein{from{opacity:0; transform:translateY(6px)} to{opacity:1; transform:none}}
+
+  .topbar{display:flex; align-items:flex-start; justify-content:space-between; margin-bottom:20px}
+  .big-title{font-size:32px; font-weight:800; letter-spacing:-.7px; line-height:1.12}
+  .sub-title{font-size:14px; color:var(--sub); margin-top:5px}
+  .tb-right{display:flex; flex-direction:column; align-items:flex-end; gap:8px; padding-top:4px}
+  .icon-btn{background:none; border:0; color:var(--sub); padding:4px; cursor:pointer; display:flex}
+  .data-tag{font-size:10.5px; color:var(--orange); display:flex; align-items:center; gap:3px}
+
+  .card{background:var(--card); border-radius:18px; padding:15px; box-shadow:0 1px 0 rgba(255,255,255,.03) inset}
+  .card-lg{background:var(--card); border-radius:24px; padding:20px; box-shadow:0 1px 0 rgba(255,255,255,.03) inset}
+  .stack{display:flex; flex-direction:column; gap:14px}
+  .h{font-size:16px; font-weight:700}
+  .cap{font-size:12px; color:var(--sub)}
+  .cap2{font-size:11px; color:var(--sub)}
+  .row{display:flex; align-items:center}
+  .spacer{flex:1}
+
+  /* ===== 泡泡 ===== */
+  .bubble-wrap{position:relative; width:186px; height:186px; margin:4px auto 2px}
+  .glow{position:absolute; inset:-24px; border-radius:50%; background:var(--cur);
+    opacity:.22; filter:blur(26px); animation:breathe 4.6s ease-in-out infinite}
+  .bubble{position:absolute; inset:0; border-radius:50%;
+    background:linear-gradient(148deg, var(--cur) 0%, rgba(255,255,255,.10) 130%);
+    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px;
+    box-shadow:0 16px 44px -10px var(--cur-soft), inset 0 0 0 1px rgba(255,255,255,.22);
+    animation:breathe2 4.6s ease-in-out infinite}
+  .bubble::after{content:""; position:absolute; left:16%; top:11%; width:44%; height:19%;
+    border-radius:50%; background:rgba(255,255,255,.42); transform:rotate(-24deg); filter:blur(1.5px)}
+  .bubble .face{font-size:52px; line-height:1; margin-top:-4px}
+  .bubble .lvl{font-size:17px; font-weight:700; letter-spacing:.5px}
+  @keyframes breathe{0%,100%{transform:scale(1); opacity:.20} 50%{transform:scale(1.09); opacity:.30}}
+  @keyframes breathe2{0%,100%{transform:scale(1)} 50%{transform:scale(1.035)}}
+
+  /* ===== 分数环 ===== */
+  .ringbox{position:relative; width:112px; height:112px; flex:0 0 112px}
+  .ringbox svg{display:block}
+  .ring-center{position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center}
+  .ring-num{font-size:30px; font-weight:800; font-variant-numeric:tabular-nums; letter-spacing:-1px}
+  .ring-unit{font-size:10px; color:var(--sub); margin-top:-2px}
+
+  /* ===== 指标卡 ===== */
+  .metric{flex:1; background:var(--card); border-radius:18px; padding:15px}
+  .metric .k{font-size:12px; color:var(--sub)}
+  .metric .v{font-size:29px; font-weight:800; letter-spacing:-1px; font-variant-numeric:tabular-nums}
+  .metric .u{font-size:11px; color:var(--sub); margin-left:3px; font-weight:500}
+  .delta{font-size:10.5px; font-weight:600; display:flex; align-items:center; gap:3px; margin-top:6px}
+  .d-good{color:var(--green)} .d-bad{color:var(--orange)}
+
+  /* ===== 柱状图 ===== */
+  .bars{display:flex; align-items:flex-end; gap:5px; height:104px; position:relative; padding-top:14px}
+  .bar-col{flex:1; display:flex; flex-direction:column; align-items:center; justify-content:flex-end; height:100%; position:relative}
+  .bar{width:100%; border-radius:4px; background:rgba(255,255,255,.14); transition:height .3s}
+  .bar-lab{position:absolute; bottom:calc(var(--h, 0%) + 3px); font-size:9px; font-weight:700; color:var(--sub)}
+  .bar-x{display:flex; gap:5px; margin-top:8px}
+  .bar-x span{flex:1; text-align:center; font-size:9.5px; color:var(--sub)}
+  .rule{position:absolute; left:0; right:0; border-top:1px dashed rgba(125,95,255,.65); pointer-events:none}
+  .rule-lab{position:absolute; right:0; top:-13px; font-size:9px; color:var(--accent); background:var(--card); padding:0 3px}
+
+  /* ===== 入口行 ===== */
+  .entry{display:flex; align-items:center; gap:13px; width:100%; background:var(--card);
+    border:0; border-radius:16px; padding:13px; color:var(--txt); text-align:left; cursor:pointer; font-family:inherit}
+  .sq{width:42px; height:42px; border-radius:12px; display:flex; align-items:center; justify-content:center; flex:0 0 42px}
+  .entry .t{font-size:13.5px; font-weight:600}
+  .entry .s{font-size:11px; color:var(--sub); margin-top:3px}
+  .chev{color:var(--sub); opacity:.7}
+
+  .streak{display:flex; align-items:center; gap:13px; padding:13px; background:var(--card); border-radius:16px}
+  .flame{width:42px; height:42px; border-radius:12px; display:flex; align-items:center; justify-content:center;
+    background:linear-gradient(135deg,#FF9F0A,#FF453A); font-size:20px}
+
+  /* ===== 习惯格 ===== */
+  .grid2{display:grid; grid-template-columns:1fr 1fr; gap:12px}
+  .habit{background:var(--card); border-radius:16px; padding:13px}
+  .habit .top{display:flex; align-items:center; justify-content:space-between}
+  .habit .name{font-size:13px; font-weight:600; margin-top:8px}
+  .track{height:5px; border-radius:3px; background:rgba(255,255,255,.10); overflow:hidden; margin-top:8px}
+  .fill{height:100%; border-radius:3px}
+
+  /* ===== Tab bar ===== */
+  .tabbar{position:absolute; bottom:0; left:0; right:0; height:76px; z-index:30;
+    display:flex; align-items:flex-start; padding-top:9px;
+    background:rgba(20,23,29,.82); backdrop-filter:blur(22px) saturate(160%);
+    -webkit-backdrop-filter:blur(22px) saturate(160%);
+    border-top:1px solid rgba(255,255,255,.07)}
+  .tab{flex:1; display:flex; flex-direction:column; align-items:center; gap:4px;
+    background:none; border:0; color:#6d707c; font-size:10px; font-family:inherit; cursor:pointer; padding:0}
+  .tab.on{color:var(--accent)}
+  .homebar{position:absolute; bottom:8px; left:50%; transform:translateX(-50%);
+    width:134px; height:5px; border-radius:3px; background:rgba(255,255,255,.34); z-index:35}
+
+  /* ===== 分段控件 ===== */
+  .seg{display:flex; background:rgba(255,255,255,.07); border-radius:9px; padding:2px; gap:2px}
+  .seg button{flex:1; border:0; background:none; color:var(--txt); font-family:inherit;
+    font-size:12.5px; font-weight:500; padding:6px 0; border-radius:7px; cursor:pointer}
+  .seg button.on{background:#3a3f4a; font-weight:600; box-shadow:0 1px 3px rgba(0,0,0,.4)}
+
+  /* ===== 日历 ===== */
+  .cal{display:grid; grid-template-columns:repeat(7,1fr); gap:5px}
+  .cal .wd{text-align:center; font-size:10px; color:var(--sub); padding-bottom:2px}
+  .cell{aspect-ratio:1; border-radius:6px; display:flex; align-items:center; justify-content:center;
+    font-size:10.5px; font-weight:600; color:#fff}
+  .cell.empty{background:none}
+  .cell.today{box-shadow:0 0 0 2px #fff, 0 0 0 3.5px rgba(0,0,0,.5)}
+  .legend{display:flex; gap:11px; margin-top:12px; flex-wrap:wrap}
+  .legend div{display:flex; align-items:center; gap:4px; font-size:10px; color:var(--sub)}
+  .dot{width:9px; height:9px; border-radius:3px}
+
+  /* ===== 相关性 ===== */
+  .corr{display:flex; flex-direction:column; gap:11px}
+  .corr .item + .item{border-top:1px solid var(--line); padding-top:11px}
+  .corr .r1{display:flex; align-items:center; justify-content:space-between; gap:8px}
+  .corr .nm{font-size:13px; font-weight:600}
+  .corr .st{font-size:10.5px; font-weight:700; color:var(--sub)}
+  .corr .st.hot{color:var(--orange)}
+  .corr .ex{font-size:11.5px; color:var(--sub); line-height:1.5; margin-top:4px}
+
+  /* ===== 摘要 ===== */
+  .sumrow{display:flex; gap:11px}
+  .sum{flex:1; background:var(--card); border-radius:16px; padding:13px 8px; text-align:center}
+  .sum .k{font-size:10.5px; color:var(--sub)}
+  .sum .v{font-size:23px; font-weight:800; letter-spacing:-.6px; margin-top:3px}
+  .sum .u{font-size:10px; color:var(--sub); font-weight:500; margin-left:1px}
+
+  /* ===== 身体年龄 ===== */
+  .bioage{background:linear-gradient(140deg,#2a2350,#1b1e2a 60%); border-radius:22px; padding:20px;
+    position:relative; overflow:hidden}
+  .bioage::before{content:""; position:absolute; right:-40px; top:-40px; width:150px; height:150px;
+    border-radius:50%; background:radial-gradient(circle,rgba(125,95,255,.55),transparent 70%)}
+  .bioage .n{font-size:52px; font-weight:800; letter-spacing:-2px; line-height:1}
+  .bioage .y{font-size:18px; font-weight:600; margin-left:4px}
+
+  /* ===== AI ===== */
+  .chips{display:flex; gap:8px; overflow-x:auto; padding-bottom:2px; scrollbar-width:none}
+  .chips::-webkit-scrollbar{display:none}
+  .chip{flex:0 0 auto; padding:6px 13px; border-radius:20px; background:rgba(255,255,255,.08);
+    font-size:12px; font-weight:500; color:#c9ccd6; border:0; font-family:inherit; cursor:pointer}
+  .chip.on{background:var(--accent); color:#fff; font-weight:600}
+  .insight{background:var(--card); border-radius:18px; padding:15px}
+  .insight .hd{display:flex; align-items:center; gap:8px}
+  .insight .ic{width:28px; height:28px; border-radius:9px; display:flex; align-items:center; justify-content:center; font-size:14px}
+  .insight .ti{font-size:13.5px; font-weight:700}
+  .insight .bd{font-size:12px; line-height:1.65; color:#b9bcc7; margin-top:9px}
+  .insight .act{margin-top:11px; font-size:11.5px; font-weight:600; color:var(--accent); display:flex; align-items:center; gap:4px}
+
+  /* ===== 习惯长列表 ===== */
+  .hlrow{display:flex; align-items:center; gap:12px; background:var(--card); border-radius:16px; padding:12px 14px}
+  .hlrow .em{font-size:21px; width:28px; text-align:center}
+  .dots7{display:flex; gap:3px; margin-top:6px}
+  .dots7 i{width:7px; height:7px; border-radius:50%; display:block; background:rgba(255,255,255,.14)}
+
+  /* ===== 锁屏 ===== */
+  .lockbg{position:absolute; inset:0; background:
+    radial-gradient(600px 400px at 20% 15%, #3b2a6b 0%, transparent 60%),
+    radial-gradient(500px 380px at 85% 30%, #1c4a6b 0%, transparent 62%),
+    linear-gradient(170deg,#191c28,#0a0b10 70%)}
+  .lockwrap{position:relative; height:100%; display:flex; flex-direction:column; padding:0 16px}
+  .lockdate{text-align:center; font-size:14px; color:rgba(255,255,255,.78); margin-top:82px}
+  .locktime{text-align:center; font-size:78px; font-weight:600; letter-spacing:-3px; line-height:1;
+    margin-top:2px; text-shadow:0 4px 30px rgba(0,0,0,.4)}
+  .la{margin-top:34px; background:rgba(28,31,40,.72); backdrop-filter:blur(20px);
+    border-radius:22px; padding:14px 15px; box-shadow:0 12px 40px -8px rgba(0,0,0,.6), inset 0 0 0 1px rgba(255,255,255,.09)}
+  .la .top{display:flex; align-items:center; gap:8px; font-size:11px; color:rgba(255,255,255,.68); font-weight:600}
+  .la .main{display:flex; align-items:center; gap:13px; margin-top:11px}
+  .minib{width:48px; height:48px; border-radius:50%; display:flex; align-items:center; justify-content:center;
+    font-size:22px; background:linear-gradient(148deg,var(--cur),rgba(255,255,255,.12));
+    box-shadow:0 6px 18px -4px var(--cur-soft)}
+  .la .big{font-size:30px; font-weight:800; letter-spacing:-1px; line-height:1}
+  .la .unit{font-size:11px; color:rgba(255,255,255,.6)}
+  .la .kv{display:flex; gap:18px; margin-top:12px; padding-top:11px; border-top:1px solid rgba(255,255,255,.1)}
+  .la .kv div{font-size:10px; color:rgba(255,255,255,.55)}
+  .la .kv b{display:block; font-size:15px; color:#fff; margin-top:2px; font-weight:700}
+  .lockfoot{position:absolute; bottom:14px; left:0; right:0; display:flex; justify-content:space-between; padding:0 40px; opacity:.75}
+
+  /* ===== 桌面小组件 ===== */
+  .home{position:absolute; inset:0; background:
+    radial-gradient(500px 400px at 80% 10%, #24304d 0%, transparent 60%),
+    linear-gradient(170deg,#141722,#0a0b10 75%); padding:62px 18px 0}
+  .wig{background:rgba(28,31,40,.85); border-radius:20px; padding:13px; backdrop-filter:blur(14px);
+    box-shadow:0 10px 30px -10px rgba(0,0,0,.7), inset 0 0 0 1px rgba(255,255,255,.08)}
+  .wig .t{font-size:10px; color:rgba(255,255,255,.6); font-weight:600; display:flex; align-items:center; gap:4px}
+  .wigrow{display:flex; gap:12px; margin-top:12px}
+  .wigmed{flex:1}
+  .appgrid{display:grid; grid-template-columns:repeat(4,1fr); gap:16px 14px; margin-top:22px}
+  .appi{display:flex; flex-direction:column; align-items:center; gap:6px; font-size:9.5px; color:rgba(255,255,255,.72)}
+  .appi .sq2{width:52px; height:52px; border-radius:14px; background:rgba(255,255,255,.10);
+    display:flex; align-items:center; justify-content:center; font-size:22px; box-shadow:inset 0 0 0 1px rgba(255,255,255,.07)}
+
+  /* ===== 手表 ===== */
+  .watch-stage{position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+    background:radial-gradient(500px 480px at 50% 40%, #1b2030 0%, #0a0c11 70%); flex-direction:column; gap:26px}
+  .watch{width:214px; height:256px; border-radius:52px; background:#000; padding:7px;
+    box-shadow:0 0 0 2px #2a2d35, 0 26px 60px -14px rgba(0,0,0,.9)}
+  .watch-in{width:100%; height:100%; border-radius:46px; background:var(--bg); overflow:hidden;
+    display:flex; flex-direction:column; align-items:center; padding:16px 12px 12px; position:relative}
+  .watch .bub{width:64px; height:64px; border-radius:50%; display:flex; align-items:center; justify-content:center;
+    font-size:27px; background:linear-gradient(148deg,var(--cur),rgba(255,255,255,.14));
+    box-shadow:0 8px 22px -6px var(--cur-soft); margin-top:4px}
+  .watch .score{font-size:34px; font-weight:800; letter-spacing:-1.5px; margin-top:6px}
+  .watch .lab{font-size:11px; color:var(--sub); margin-top:-2px}
+  .watch .mini{display:flex; gap:12px; margin-top:12px}
+  .watch .mini div{text-align:center; font-size:8.5px; color:var(--sub)}
+  .watch .mini b{display:block; font-size:13px; color:#fff; font-weight:700; margin-top:1px}
+
+  /* ===== 模式切换 ===== */
+  .modes{display:flex; gap:8px; margin-top:24px; flex-wrap:wrap; justify-content:center}
+  .mode{padding:8px 15px; border-radius:20px; border:1px solid rgba(255,255,255,.12);
+    background:rgba(255,255,255,.04); color:#b6b9c4; font-size:12.5px; font-family:inherit; cursor:pointer}
+  .mode.on{background:#fff; color:#111; border-color:#fff; font-weight:600}
+
+  /* ===== Sheet ===== */
+  .mask{position:absolute; inset:0; background:rgba(0,0,0,.5); opacity:0; pointer-events:none;
+    transition:opacity .28s; z-index:50}
+  .mask.on{opacity:1; pointer-events:auto}
+  .sheet{position:absolute; left:0; right:0; bottom:0; height:90%; z-index:51;
+    background:#15181f; border-radius:22px 22px 0 0; transform:translateY(102%);
+    transition:transform .34s cubic-bezier(.32,.72,0,1); display:flex; flex-direction:column;
+    box-shadow:0 -14px 50px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,255,255,.08)}
+  .sheet.on{transform:none}
+  .grab{width:36px; height:5px; border-radius:3px; background:rgba(255,255,255,.22); margin:8px auto 0}
+  .sheet-scroll{flex:1; overflow-y:auto; padding:6px 18px 30px; scrollbar-width:none}
+  .sheet-scroll::-webkit-scrollbar{display:none}
+  .spage{display:none}
+  .spage.on{display:block}
+  .shead{display:flex; align-items:center; justify-content:space-between; padding:10px 0 14px}
+  .shead .tt{font-size:17px; font-weight:700}
+  .closebtn{background:none; border:0; color:var(--accent); font-size:14px; font-weight:600; font-family:inherit; cursor:pointer}
+
+  .rep-hero{background:linear-gradient(145deg,#3a2c74,#232842 65%); border-radius:20px; padding:19px;
+    position:relative; overflow:hidden}
+  .rep-hero::after{content:""; position:absolute; right:-30px; bottom:-50px; width:150px; height:150px;
+    border-radius:50%; background:radial-gradient(circle,rgba(125,95,255,.5),transparent 70%)}
+  .grade{font-size:13px; font-weight:700; letter-spacing:2px; color:#c9b6ff}
+
+  .setrow{display:flex; align-items:center; justify-content:space-between; gap:12px;
+    padding:12px 0; border-bottom:1px solid var(--line); font-size:13.5px}
+  .setrow:last-child{border-bottom:0}
+  .setsec{margin-top:18px}
+  .setsec .st{font-size:11px; font-weight:600; color:var(--sub); letter-spacing:.6px;
+    text-transform:uppercase; margin:0 0 2px 2px}
+  .setbox{background:var(--card); border-radius:14px; padding:2px 14px; margin-top:7px}
+  .sw{width:44px; height:26px; border-radius:14px; background:rgba(255,255,255,.16); position:relative; flex:0 0 44px}
+  .sw.on{background:var(--green)}
+  .sw i{position:absolute; top:2px; left:2px; width:22px; height:22px; border-radius:50%; background:#fff;
+    transition:.2s; box-shadow:0 1px 3px rgba(0,0,0,.4)}
+  .sw.on i{left:20px}
+  .val{color:var(--sub); font-size:13px}
+</style>
+</head>
+<body>
+
+<div class="head">
+  <h1>压力表 · 交互预览</h1>
+  <p>下面就是按真实代码 1:1 还原的界面 —— 点底部 Tab 换页，点「本周压力报告」或右上角齿轮会弹出弹窗。手机只是外壳，真实项目是 SwiftUI 原生 App。</p>
+</div>
+
+<div class="frame">
+  <div class="screen" id="screen">
+    <div class="island"></div>
+
+    <!-- ===================== APP ===================== -->
+    <div class="layer show" data-mode="app">
+      <div class="statusbar">
+        <span>20:36</span>
+        <div class="sicons">
+          <svg width="17" height="11" viewBox="0 0 17 11"><g fill="#fff"><rect x="0" y="7.5" width="3" height="3.5" rx="1"/><rect x="4.6" y="5.4" width="3" height="5.6" rx="1"/><rect x="9.2" y="3" width="3" height="8" rx="1"/><rect x="13.8" y="0.4" width="3" height="10.6" rx="1"/></g></svg>
+          <svg width="16" height="11" viewBox="0 0 16 11"><g fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round"><path d="M1 3.6a10.5 10.5 0 0 1 14 0"/><path d="M3.6 6.2a7 7 0 0 1 8.8 0"/><path d="M6.2 8.8a3.4 3.4 0 0 1 3.6 0"/></g><circle cx="8" cy="10" r="1.1" fill="#fff"/></svg>
+          <svg width="25" height="12" viewBox="0 0 25 12"><rect x="0.5" y="0.5" width="21" height="11" rx="3.2" fill="none" stroke="rgba(255,255,255,.45)"/><rect x="2" y="2" width="15" height="8" rx="2" fill="#fff"/><path d="M23 4v4a2.2 2.2 0 0 0 0-4z" fill="rgba(255,255,255,.45)"/></svg>
+        </div>
+      </div>
+
+      <div class="pages" id="pages">
+
+        <!-- ---------- 仪表盘 ---------- -->
+        <section class="tabpage show" data-tab="dash">
+          <div class="topbar">
+            <div>
+              <div class="big-title">压力仪表盘</div>
+              <div class="sub-title">读懂身体的信号</div>
+            </div>
+            <div class="tb-right">
+              <button class="icon-btn" onclick="openSheet('settings')" aria-label="设置">
+                <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="3.1"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1A1.6 1.6 0 0 0 9 19.4a1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H2.9a2 2 0 1 1 0-4h.2A1.6 1.6 0 0 0 4.6 9a1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V2.9a2 2 0 1 1 4 0v.2a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1h.2a2 2 0 1 1 0 4h-.2a1.6 1.6 0 0 0-1.5 1z"/></svg>
+              </button>
+              <div class="data-tag">
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.6" r="1.1" fill="currentColor" stroke="none"/></svg>
+                演示数据
+              </div>
+            </div>
+          </div>
+
+          <div class="stack">
+            <!-- 当前状态 -->
+            <div class="card-lg">
+              <div class="bubble-wrap">
+                <div class="glow"></div>
+                <div class="bubble">
+                  <div class="face">😥</div>
+                  <div class="lvl">注意压力</div>
+                </div>
+              </div>
+              <div class="row" style="gap:26px; margin-top:18px">
+                <div class="ringbox">
+                  <svg width="112" height="112" viewBox="0 0 112 112">
+                    <circle cx="56" cy="56" r="48" fill="none" stroke="rgba(255,255,255,.09)" stroke-width="10"/>
+                    <circle cx="56" cy="56" r="48" fill="none" stroke="var(--cur)" stroke-width="10"
+                      stroke-linecap="round" stroke-dasharray="301.6" stroke-dashoffset="114.6"
+                      transform="rotate(-90 56 56)" style="filter:drop-shadow(0 0 6px var(--cur-soft))"/>
+                  </svg>
+                  <div class="ring-center">
+                    <div class="ring-num">62</div>
+                    <div class="ring-unit">压力分</div>
+                  </div>
+                </div>
+                <div style="flex:1">
+                  <div style="font-size:13px; line-height:1.6; color:#c2c5d0">HRV 偏低或心率偏高，注意休息一下。</div>
+                  <div class="cap2" style="margin-top:9px">更新于 12 分钟前</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 指标 -->
+            <div class="row" style="gap:13px">
+              <div class="metric">
+                <div class="k">HRV</div>
+                <div style="display:flex; align-items:baseline">
+                  <span class="v">48</span><span class="u">ms</span>
+                </div>
+                <div class="delta d-bad">↓ 1.2σ 低于基线</div>
+              </div>
+              <div class="metric">
+                <div class="k">静息心率</div>
+                <div style="display:flex; align-items:baseline">
+                  <span class="v">71</span><span class="u">bpm</span>
+                </div>
+                <div class="delta d-bad">↑ 1.4σ 高于基线</div>
+              </div>
+            </div>
+
+            <!-- 预测 -->
+            <div class="card">
+              <div class="row" style="margin-bottom:4px">
+                <div class="h" style="font-size:14.5px">压力预测</div>
+                <div class="spacer"></div>
+                <div style="font-size:11px; font-weight:700; color:var(--orange)">1 小时内可能升 6 分</div>
+              </div>
+              <div class="bars">
+                <div class="rule" style="bottom:56px"><span class="rule-lab">当前 62</span></div>
+                <div class="bar-col" style="--h:68%"><div class="bar" style="height:68%; background:rgba(255,159,10,.8)"></div><span class="bar-lab">68</span></div>
+                <div class="bar-col" style="--h:55%"><div class="bar" style="height:55%; background:rgba(255,159,10,.55)"></div><span class="bar-lab">55</span></div>
+                <div class="bar-col" style="--h:47%"><div class="bar" style="height:47%; background:rgba(10,132,255,.6)"></div><span class="bar-lab">47</span></div>
+              </div>
+              <div class="bar-x"><span>21时</span><span>22时</span><span>23时</span></div>
+            </div>
+
+            <!-- 连续达标 -->
+            <div class="streak">
+              <div class="flame">🔥</div>
+              <div>
+                <div style="font-size:13.5px; font-weight:600">连续 3 天保持放松</div>
+                <div class="cap2" style="margin-top:3px">日均压力低于 50 分算达标，今天也保持住</div>
+              </div>
+            </div>
+
+            <!-- 呼吸 -->
+            <button class="entry" onclick="alert('真实 App 里会打开呼吸引导动效页面')">
+              <div class="sq" style="background:linear-gradient(135deg,#34C759,#30D158)">🌿</div>
+              <div style="flex:1">
+                <div class="t">减压呼吸练习</div>
+                <div class="s">跟随泡泡节奏，1 分钟平复身心</div>
+              </div>
+              <span class="chev">›</span>
+            </button>
+
+            <!-- 周报 -->
+            <button class="entry" onclick="openSheet('report')">
+              <div class="sq" style="background:linear-gradient(135deg,#7D5FFF,#4F8BFF)">📊</div>
+              <div style="flex:1">
+                <div class="t">本周压力报告</div>
+                <div class="s">良好 · 平均 54 分，可生成分享卡</div>
+              </div>
+              <span class="chev">›</span>
+            </button>
+
+            <!-- 今日习惯 -->
+            <div>
+              <div class="row" style="margin-bottom:11px">
+                <div class="h">今日习惯</div>
+                <div class="spacer"></div>
+                <div style="color:var(--accent); font-size:19px; line-height:1">⊕</div>
+              </div>
+              <div class="grid2">
+                <div class="habit">
+                  <div class="top"><span style="font-size:19px">😴</span><span class="cap2">7.2/8</span></div>
+                  <div class="name">睡眠</div>
+                  <div class="track"><div class="fill" style="width:90%; background:#5E5CE6"></div></div>
+                </div>
+                <div class="habit">
+                  <div class="top"><span style="font-size:19px">💧</span><span class="cap2">5/8</span></div>
+                  <div class="name">喝水</div>
+                  <div class="track"><div class="fill" style="width:62%; background:#0A84FF"></div></div>
+                </div>
+                <div class="habit">
+                  <div class="top"><span style="font-size:19px">☕</span><span class="cap2">1/2</span></div>
+                  <div class="name">咖啡因</div>
+                  <div class="track"><div class="fill" style="width:50%; background:#A28466"></div></div>
+                </div>
+                <div class="habit">
+                  <div class="top"><span style="font-size:19px">🧘</span><span class="cap2">4/10</span></div>
+                  <div class="name">呼吸练习</div>
+                  <div class="track"><div class="fill" style="width:40%; background:#34C759"></div></div>
+                </div>
+              </div>
+            </div>
+            <div style="height:6px"></div>
+          </div>
+        </section>
+
+        <!-- ---------- 趋势 ---------- -->
+        <section class="tabpage" data-tab="trends">
+          <div class="topbar">
+            <div>
+              <div class="big-title">压力趋势</div>
+              <div class="sub-title">看清压力的变化节奏</div>
+            </div>
+          </div>
+
+          <div class="seg" style="margin-bottom:16px">
+            <button class="on">日</button><button>周</button><button>月</button><button>年</button>
+          </div>
+
+          <div class="stack">
+            <!-- 压力曲线 -->
+            <div class="card">
+              <div class="row" style="margin-bottom:6px">
+                <div class="h" style="font-size:14.5px">压力分数走势</div>
+                <div class="spacer"></div>
+                <div class="cap2" style="display:flex; align-items:center; gap:4px">
+                  <span style="display:inline-block; width:13px; border-top:1.5px dashed rgba(125,95,255,.75)"></span>预测
+                </div>
+              </div>
+              <svg width="100%" height="180" viewBox="0 0 320 180" preserveAspectRatio="none">
+                <defs>
+                  <linearGradient id="areaG" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#FF9F0A" stop-opacity=".32"/>
+                    <stop offset="100%" stop-color="#FF9F0A" stop-opacity="0"/>
+                  </linearGradient>
+                </defs>
+                <g stroke="rgba(255,255,255,.07)" stroke-width="1">
+                  <line x1="0" y1="20" x2="320" y2="20"/><line x1="0" y1="57" x2="320" y2="57"/>
+                  <line x1="0" y1="95" x2="320" y2="95"/><line x1="0" y1="132" x2="320" y2="132"/>
+                  <line x1="0" y1="170" x2="320" y2="170"/>
+                </g>
+                <path d="M8,125 L21.2,134 L34.4,137 L47.6,138.5 L60.8,135.5 L74,128 L87.2,116 L100.4,102.5 L113.6,83 L126.8,74 L140,80 L153.2,95 L166.4,101 L179.6,89 L192.8,68 L206,59 L219.2,71 L232.4,92 L245.6,101 L258.8,110 L272,117.5 L272,170 L8,170 Z" fill="url(#areaG)"/>
+                <path d="M8,125 L21.2,134 L34.4,137 L47.6,138.5 L60.8,135.5 L74,128 L87.2,116 L100.4,102.5 L113.6,83 L126.8,74 L140,80 L153.2,95 L166.4,101 L179.6,89 L192.8,68 L206,59 L219.2,71 L232.4,92 L245.6,101 L258.8,110 L272,117.5"
+                  fill="none" stroke="#FF9F0A" stroke-width="2.5" stroke-linecap="round"/>
+                <path d="M272,117.5 L285.2,122 L298.4,126.5 L311.6,129.5" fill="none" stroke="rgba(125,95,255,.85)" stroke-width="2" stroke-dasharray="5 4" stroke-linecap="round"/>
+                <circle cx="206" cy="59" r="4.5" fill="#0E1014" stroke="#FF453A" stroke-width="2.5"/>
+                <circle cx="272" cy="117.5" r="4" fill="#0E1014" stroke="#FF9F0A" stroke-width="2.5"/>
+                <circle cx="311.6" cy="129.5" r="3.5" fill="#7D5FFF"/>
+              </svg>
+              <div class="row" style="justify-content:space-between; margin-top:6px">
+                <span class="cap2">0时</span><span class="cap2">6时</span><span class="cap2">12时</span><span class="cap2">18时</span><span class="cap2">23时</span>
+              </div>
+            </div>
+
+            <!-- HRV -->
+            <div class="card">
+              <div class="h" style="font-size:14.5px; margin-bottom:8px">HRV 变化（ms）</div>
+              <svg width="100%" height="126" viewBox="0 0 320 130" preserveAspectRatio="none">
+                <line x1="0" y1="63.2" x2="320" y2="63.2" stroke="rgba(255,159,10,.8)" stroke-width="1" stroke-dasharray="4 4"/>
+                <text x="4" y="57" fill="#FF9F0A" font-size="9">基线 56</text>
+                <path d="M8,48.8 L35.6,63.2 L63.2,74 L90.8,56 L118.4,42.4 L146,59.6 L173.6,84.8 L201.2,99.2 L228.8,74 L256.4,52.4 L284,63.2 L311.6,70.4"
+                  fill="none" stroke="#34C759" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </div>
+
+            <!-- 日历 -->
+            <div class="card">
+              <div class="row" style="margin-bottom:11px">
+                <div class="h" style="font-size:14.5px">压力日历</div>
+                <div class="spacer"></div>
+                <span style="color:var(--accent); font-size:13px">‹</span>
+                <span style="font-size:13px; font-weight:600; margin:0 10px">2026 年 12 月</span>
+                <span style="color:#4a4d58; font-size:13px">›</span>
+              </div>
+              <div class="cal" id="cal"></div>
+              <div class="legend">
+                <div><i class="dot" style="background:#34C759"></i>状态优秀</div>
+                <div><i class="dot" style="background:#0A84FF"></i>状态正常</div>
+                <div><i class="dot" style="background:#FF9F0A"></i>注意压力</div>
+                <div><i class="dot" style="background:#FF453A"></i>压力过载</div>
+              </div>
+            </div>
+
+            <!-- 日内节律 -->
+            <div class="card">
+              <div class="h" style="font-size:14.5px; margin-bottom:10px">一天里什么时候最紧绷</div>
+              <div class="bars" id="hourly" style="height:120px"></div>
+              <div class="bar-x"><span>0时</span><span>6时</span><span>12时</span><span>18时</span><span>23时</span></div>
+              <div style="margin-top:11px; font-size:11.5px; line-height:1.7">
+                <div style="color:var(--orange)">最容易紧绷：15：00 - 16：00（平均 74 分）</div>
+                <div style="color:var(--green)">最放松：3：00 - 4：00（平均 22 分）</div>
+              </div>
+            </div>
+
+            <!-- 周内 -->
+            <div class="card">
+              <div class="h" style="font-size:14.5px; margin-bottom:10px">一周里的压力分布</div>
+              <div class="bars" id="weekly" style="height:108px"></div>
+              <div class="bar-x"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div>
+            </div>
+
+            <!-- 相关性 -->
+            <div class="card">
+              <div class="h" style="font-size:14.5px; margin-bottom:12px">什么在影响你的压力</div>
+              <div class="corr">
+                <div class="item">
+                  <div class="r1"><span class="nm">睡眠时长 ↔ 次日 HRV</span><span class="st hot">中等正相关 · 62%</span></div>
+                  <div class="ex">睡满 7 小时以上的那几天，HRV 平均高出 8ms，压力分低 9 分。</div>
+                </div>
+                <div class="item">
+                  <div class="r1"><span class="nm">咖啡因 ↔ 夜间压力</span><span class="st hot">中等正相关 · 48%</span></div>
+                  <div class="ex">下午 2 点后喝咖啡的日子，夜间压力平均高 6 分。</div>
+                </div>
+                <div class="item">
+                  <div class="r1"><span class="nm">呼吸练习 ↔ 当晚压力</span><span class="st">中等负相关 · 41%</span></div>
+                  <div class="ex">练满 10 分钟的那天，入睡前压力分平均低 7 分。</div>
+                </div>
+                <div class="item">
+                  <div class="r1"><span class="nm">步数 ↔ 压力</span><span class="st">弱负相关 · 35%</span></div>
+                  <div class="ex">超过 8000 步的日子压力略低，但差异不显著。</div>
+                </div>
+              </div>
+              <div class="cap2" style="margin-top:13px; line-height:1.5">相关性只说明同步变化，不代表因果；样本基于最近 90 天。</div>
+            </div>
+
+            <!-- 摘要 -->
+            <div class="sumrow">
+              <div class="sum"><div class="k">平均压力</div><div class="v" style="color:var(--purple)">54<span class="u">分</span></div></div>
+              <div class="sum"><div class="k">过载次数</div><div class="v" style="color:var(--red)">2<span class="u">次</span></div></div>
+              <div class="sum"><div class="k">平均 HRV</div><div class="v" style="color:var(--green)">56<span class="u">ms</span></div></div>
+            </div>
+            <div style="height:6px"></div>
+          </div>
+        </section>
+
+        <!-- ---------- 健康 ---------- -->
+        <section class="tabpage" data-tab="health">
+          <div class="topbar">
+            <div>
+              <div class="big-title">身体健康</div>
+              <div class="sub-title">来自 Apple 健康的真实数据</div>
+            </div>
+          </div>
+
+          <div class="stack">
+            <div class="bioage">
+              <div class="cap" style="color:#b8a9ff">身体年龄</div>
+              <div style="display:flex; align-items:baseline; margin-top:6px">
+                <span class="n">26</span><span class="y">岁</span>
+              </div>
+              <div style="font-size:12.5px; color:#c9c2e8; margin-top:8px">比实际年龄小 4 岁 · HRV 与静息心率均在良好区间</div>
+            </div>
+
+            <div class="card">
+              <div class="row">
+                <div>
+                  <div class="cap">今日静息心率</div>
+                  <div style="display:flex; align-items:baseline; margin-top:2px">
+                    <span style="font-size:30px; font-weight:800; letter-spacing:-1px">71</span>
+                    <span class="cap2" style="margin-left:4px">bpm</span>
+                  </div>
+                </div>
+                <div class="spacer"></div>
+                <div class="cap2" style="color:var(--orange)">高于 7 天均值 4 bpm</div>
+              </div>
+              <div class="bars" style="height:74px; margin-top:8px">
+                <div class="bar-col"><div class="bar" style="height:58%; background:#0A84FF"></div></div>
+                <div class="bar-col"><div class="bar" style="height:62%; background:#0A84FF"></div></div>
+                <div class="bar-col"><div class="bar" style="height:55%; background:#0A84FF"></div></div>
+                <div class="bar-col"><div class="bar" style="height:60%; background:#0A84FF"></div></div>
+                <div class="bar-col"><div class="bar" style="height:66%; background:#0A84FF"></div></div>
+                <div class="bar-col"><div class="bar" style="height:71%; background:#FF9F0A"></div></div>
+                <div class="bar-col"><div class="bar" style="height:64%; background:#0A84FF"></div></div>
+              </div>
+              <div class="bar-x"><span>五</span><span>六</span><span>日</span><span>一</span><span>二</span><span>三</span><span>四</span></div>
+            </div>
+
+            <div class="row" style="gap:13px">
+              <div class="metric">
+                <div class="k">睡眠</div>
+                <div style="display:flex; align-items:baseline"><span class="v">7.2</span><span class="u">小时</span></div>
+                <div class="delta d-good">效率 92%</div>
+              </div>
+              <div class="metric">
+                <div class="k">今日步数</div>
+                <div style="display:flex; align-items:baseline"><span class="v">6842</span><span class="u">步</span></div>
+                <div class="delta d-good">目标 8000</div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="h" style="font-size:14.5px">近 7 天睡眠</div>
+              <div style="margin-top:11px; display:flex; flex-direction:column; gap:9px">
+                <div class="row"><span class="cap2" style="width:28px">五</span>
+                  <div class="track" style="flex:1; margin:0"><div class="fill" style="width:88%; background:#5E5CE6"></div></div>
+                  <span class="cap2" style="width:34px; text-align:right">7.5h</span></div>
+                <div class="row"><span class="cap2" style="width:28px">六</span>
+                  <div class="track" style="flex:1; margin:0"><div class="fill" style="width:96%; background:#5E5CE6"></div></div>
+                  <span class="cap2" style="width:34px; text-align:right">8.2h</span></div>
+                <div class="row"><span class="cap2" style="width:28px">日</span>
+                  <div class="track" style="flex:1; margin:0"><div class="fill" style="width:82%; background:#5E5CE6"></div></div>
+                  <span class="cap2" style="width:34px; text-align:right">6.9h</span></div>
+                <div class="row"><span class="cap2" style="width:28px">一</span>
+                  <div class="track" style="flex:1; margin:0"><div class="fill" style="width:74%; background:#5E5CE6"></div></div>
+                  <span class="cap2" style="width:34px; text-align:right">6.2h</span></div>
+                <div class="row"><span class="cap2" style="width:28px">二</span>
+                  <div class="track" style="flex:1; margin:0"><div class="fill" style="width:85%; background:#5E5CE6"></div></div>
+                  <span class="cap2" style="width:34px; text-align:right">7.1h</span></div>
+              </div>
+            </div>
+            <div style="height:6px"></div>
+          </div>
+        </section>
+
+        <!-- ---------- AI 教练 ---------- -->
+        <section class="tabpage" data-tab="ai">
+          <div class="topbar">
+            <div>
+              <div class="big-title">AI 健康教练</div>
+              <div class="sub-title">读懂你的数据，给出能执行的建议</div>
+            </div>
+          </div>
+
+          <div class="chips" style="margin-bottom:16px">
+            <button class="chip on">全部</button>
+            <button class="chip">睡眠</button>
+            <button class="chip">压力</button>
+            <button class="chip">运动</button>
+            <button class="chip">饮食</button>
+          </div>
+
+          <div class="stack">
+            <div class="insight">
+              <div class="hd">
+                <div class="ic" style="background:rgba(255,159,10,.18)">⚡️</div>
+                <div class="ti">今天下午是你的压力峰值窗口</div>
+              </div>
+              <div class="bd">过去 30 天里，你在 15:00–16:00 的平均压力分是 74，明显高于全天的 54。这个时段通常出现在连续会议之后。</div>
+              <div class="act">设为提醒 · 14:50 提前提醒 ›</div>
+            </div>
+
+            <div class="insight">
+              <div class="hd">
+                <div class="ic" style="background:rgba(94,92,230,.2)">🌙</div>
+                <div class="ti">睡眠是影响你 HRV 的第一因素</div>
+              </div>
+              <div class="bd">睡满 7 小时后，你的 HRV 平均是 61ms；不足 6 小时时只有 47ms。昨晚 7.2 小时，属于达标。</div>
+              <div class="act">查看睡眠趋势 ›</div>
+            </div>
+
+            <div class="insight">
+              <div class="hd">
+                <div class="ic" style="background:rgba(255,69,58,.16)">☕️</div>
+                <div class="ti">下午的咖啡正在偷走你的夜间恢复</div>
+              </div>
+              <div class="bd">有 6 天你在 14:00 后摄入咖啡因，那几天的夜间最低 HRV 比平常低 11ms，入睡时间晚了 26 分钟。</div>
+              <div class="act">记录今天的咖啡因 ›</div>
+            </div>
+
+            <div class="insight">
+              <div class="hd">
+                <div class="ic" style="background:rgba(52,199,89,.18)">🧘</div>
+                <div class="ti">呼吸练习对你确实有效</div>
+              </div>
+              <div class="bd">练习超过 10 分钟的 9 天里，当晚压力分平均下降 7 分。今天还差 6 分钟达标。</div>
+              <div class="act">开始 1 分钟呼吸 ›</div>
+            </div>
+
+            <div class="cap2" style="text-align:center; line-height:1.6; margin-top:4px">
+              AI 建议仅供参考，不构成医疗诊断。如身体不适请及时就医。
+            </div>
+            <div style="height:6px"></div>
+          </div>
+        </section>
+
+        <!-- ---------- 习惯 ---------- -->
+        <section class="tabpage" data-tab="habits">
+          <div class="topbar">
+            <div>
+              <div class="big-title">健康习惯</div>
+              <div class="sub-title">记录 5 天，就能看出影响</div>
+            </div>
+            <div class="tb-right">
+              <div style="width:30px; height:30px; border-radius:50%; background:var(--accent);
+                display:flex; align-items:center; justify-content:center; font-size:19px; line-height:1">+</div>
+            </div>
+          </div>
+
+          <div class="stack" id="habitList"></div>
+          <div style="height:12px"></div>
+        </section>
+
+      </div>
+
+      <!-- Tab bar -->
+      <nav class="tabbar" id="tabbar">
+        <button class="tab on" data-go="dash">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M3.6 17a9 9 0 1 1 16.8 0"/><path d="M12 12.6 15.6 9"/><circle cx="12" cy="13.4" r="1.5" fill="currentColor" stroke="none"/></svg>
+          <span>仪表盘</span>
+        </button>
+        <button class="tab" data-go="trends">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17.5 8.5 11l4 3.6L21 5.5"/><path d="M15.4 5.5H21V11"/></svg>
+          <span>趋势</span>
+        </button>
+        <button class="tab" data-go="health">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M12 20.2S3.6 15.4 3.6 9.5A4.6 4.6 0 0 1 12 6.8a4.6 4.6 0 0 1 8.4 2.7c0 5.9-8.4 10.7-8.4 10.7z"/></svg>
+          <span>健康</span>
+        </button>
+        <button class="tab" data-go="ai">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3.4l1.9 4.9 4.9 1.9-4.9 1.9L12 17l-1.9-4.9L5.2 10.2l4.9-1.9z"/><path d="M18.6 16.2l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/></svg>
+          <span>AI 教练</span>
+        </button>
+        <button class="tab" data-go="habits">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 7h11M4 12h11M4 17h7"/><path d="M17.5 15.5l2 2 3.2-3.6"/></svg>
+          <span>习惯</span>
+        </button>
+      </nav>
+      <div class="homebar"></div>
+    </div>
+
+    <!-- ===================== 锁屏 ===================== -->
+    <div class="layer" data-mode="lock">
+      <div class="lockbg"></div>
+      <div class="lockwrap">
+        <div class="lockdate">12 月 4 日 星期五</div>
+        <div class="locktime">20:36</div>
+
+        <div class="la">
+          <div class="top">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="8.5" stroke-dasharray="40 14"/></svg>
+            压力表 · 实时压力
+            <div class="spacer"></div>
+            <span style="color:var(--orange)">注意</span>
+          </div>
+          <div class="main">
+            <div class="minib">😥</div>
+            <div style="flex:1">
+              <div style="display:flex; align-items:baseline; gap:3px">
+                <span class="big">62</span><span class="unit">分</span>
+              </div>
+              <div style="font-size:11px; color:rgba(255,255,255,.62); margin-top:2px">1 小时内可能升 6 分</div>
+            </div>
+            <div style="text-align:right">
+              <div style="font-size:10px; color:rgba(255,255,255,.5)">HRV</div>
+              <div style="font-size:15px; font-weight:700">48<span style="font-size:9px; font-weight:500; opacity:.6">ms</span></div>
+            </div>
+          </div>
+          <div class="kv">
+            <div>静息心率<b>71 bpm</b></div>
+            <div>今日最低<b>28 分</b></div>
+            <div>连续放松<b>3 天</b></div>
+          </div>
+        </div>
+
+        <div class="lockfoot">
+          <div style="width:38px; height:38px; border-radius:50%; background:rgba(255,255,255,.16)"></div>
+          <div style="width:38px; height:38px; border-radius:50%; background:rgba(255,255,255,.16)"></div>
+        </div>
+      </div>
+      <div class="statusbar" style="height:52px">
+        <span>20:36</span>
+        <div class="sicons">
+          <svg width="17" height="11" viewBox="0 0 17 11"><g fill="#fff"><rect x="0" y="7.5" width="3" height="3.5" rx="1"/><rect x="4.6" y="5.4" width="3" height="5.6" rx="1"/><rect x="9.2" y="3" width="3" height="8" rx="1"/><rect x="13.8" y="0.4" width="3" height="10.6" rx="1"/></g></svg>
+          <svg width="25" height="12" viewBox="0 0 25 12"><rect x="0.5" y="0.5" width="21" height="11" rx="3.2" fill="none" stroke="rgba(255,255,255,.45)"/><rect x="2" y="2" width="15" height="8" rx="2" fill="#fff"/><path d="M23 4v4a2.2 2.2 0 0 0 0-4z" fill="rgba(255,255,255,.45)"/></svg>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===================== 桌面小组件 ===================== -->
+    <div class="layer" data-mode="widget">
+      <div class="statusbar">
+        <span>20:36</span>
+        <div class="sicons">
+          <svg width="17" height="11" viewBox="0 0 17 11"><g fill="#fff"><rect x="0" y="7.5" width="3" height="3.5" rx="1"/><rect x="4.6" y="5.4" width="3" height="5.6" rx="1"/><rect x="9.2" y="3" width="3" height="8" rx="1"/><rect x="13.8" y="0.4" width="3" height="10.6" rx="1"/></g></svg>
+          <svg width="25" height="12" viewBox="0 0 25 12"><rect x="0.5" y="0.5" width="21" height="11" rx="3.2" fill="none" stroke="rgba(255,255,255,.45)"/><rect x="2" y="2" width="15" height="8" rx="2" fill="#fff"/><path d="M23 4v4a2.2 2.2 0 0 0 0-4z" fill="rgba(255,255,255,.45)"/></svg>
+        </div>
+      </div>
+      <div class="home">
+        <div style="display:flex; justify-content:space-between; align-items:flex-start">
+          <!-- 小尺寸 -->
+          <div class="wig" style="width:150px">
+            <div class="t">压力表</div>
+            <div style="width:52px; height:52px; border-radius:50%; margin:9px auto 0; font-size:23px;
+              display:flex; align-items:center; justify-content:center;
+              background:linear-gradient(148deg,var(--cur),rgba(255,255,255,.12));
+              box-shadow:0 6px 18px -4px var(--cur-soft)">😥</div>
+            <div style="text-align:center; margin-top:8px; font-size:20px; font-weight:800; letter-spacing:-.6px">62</div>
+            <div style="text-align:center; font-size:9px; color:rgba(255,255,255,.55)">注意压力 · HRV 48</div>
+          </div>
+
+          <!-- 中尺寸 -->
+          <div class="wig" style="width:190px">
+            <div class="row"><div class="t">压力表</div><div class="spacer"></div>
+              <div style="font-size:9px; color:rgba(255,255,255,.5)">12 分钟前</div></div>
+            <div class="row" style="margin-top:10px; gap:11px">
+              <div style="width:54px; height:54px; border-radius:50%; font-size:24px; display:flex;
+                align-items:center; justify-content:center;
+                background:linear-gradient(148deg,var(--cur),rgba(255,255,255,.12))">😥</div>
+              <div>
+                <div style="font-size:26px; font-weight:800; letter-spacing:-1px; line-height:1">62<span style="font-size:10px; font-weight:500; opacity:.6; margin-left:2px">分</span></div>
+                <div style="font-size:9.5px; color:rgba(255,255,255,.55); margin-top:3px">注意压力</div>
+              </div>
+            </div>
+            <div class="row" style="gap:14px; margin-top:11px; padding-top:9px; border-top:1px solid rgba(255,255,255,.1)">
+              <div style="font-size:9px; color:rgba(255,255,255,.5)">HRV<b style="display:block; font-size:13px; color:#fff">48ms</b></div>
+              <div style="font-size:9px; color:rgba(255,255,255,.5)">心率<b style="display:block; font-size:13px; color:#fff">71bpm</b></div>
+              <div style="font-size:9px; color:rgba(255,255,255,.5)">1h 后<b style="display:block; font-size:13px; color:#FF9F0A">68分</b></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 大尺寸 -->
+        <div class="wig" style="margin-top:14px">
+          <div class="row"><div class="t">压力表 · 今日</div><div class="spacer"></div>
+            <div style="font-size:9px; color:var(--orange)">注意压力</div></div>
+          <div class="row" style="margin-top:12px; gap:14px">
+            <div style="width:60px; height:60px; border-radius:50%; font-size:27px; display:flex;
+              align-items:center; justify-content:center;
+              background:linear-gradient(148deg,var(--cur),rgba(255,255,255,.12))">😥</div>
+            <div style="flex:1">
+              <div style="font-size:34px; font-weight:800; letter-spacing:-1.4px; line-height:1">62<span style="font-size:11px; font-weight:500; opacity:.6; margin-left:3px">分</span></div>
+              <div style="font-size:10px; color:rgba(255,255,255,.55); margin-top:4px">HRV 48ms · 心率 71bpm · 预测 68</div>
+            </div>
+          </div>
+          <div style="display:flex; align-items:flex-end; gap:4px; height:56px; margin-top:14px">
+            <div style="flex:1; height:34%; background:rgba(52,199,89,.7); border-radius:3px"></div>
+            <div style="flex:1; height:52%; background:rgba(52,199,89,.7); border-radius:3px"></div>
+            <div style="flex:1; height:44%; background:rgba(10,132,255,.7); border-radius:3px"></div>
+            <div style="flex:1; height:66%; background:rgba(10,132,255,.7); border-radius:3px"></div>
+            <div style="flex:1; height:78%; background:rgba(255,159,10,.8); border-radius:3px"></div>
+            <div style="flex:1; height:68%; background:rgba(255,159,10,.8); border-radius:3px"></div>
+            <div style="flex:1; height:56%; background:rgba(10,132,255,.7); border-radius:3px"></div>
+            <div style="flex:1; height:38%; background:rgba(52,199,89,.7); border-radius:3px"></div>
+          </div>
+          <div class="row" style="justify-content:space-between; margin-top:5px">
+            <span style="font-size:8px; color:rgba(255,255,255,.4)">6时</span>
+            <span style="font-size:8px; color:rgba(255,255,255,.4)">12时</span>
+            <span style="font-size:8px; color:rgba(255,255,255,.4)">18时</span>
+            <span style="font-size:8px; color:rgba(255,255,255,.4)">现在</span>
+          </div>
+        </div>
+
+        <!-- 图标 -->
+        <div class="appgrid" style="margin-top:18px">
+          <div class="appi"><div class="sq2">📅</div>日历</div>
+          <div class="appi"><div class="sq2">📷</div>相机</div>
+          <div class="appi"><div class="sq2">🎵</div>音乐</div>
+          <div class="appi"><div class="sq2">🗺️</div>地图</div>
+          <div class="appi"><div class="sq2" style="background:linear-gradient(148deg,#FF9F0A,#FF453A)">😥</div>压力表</div>
+          <div class="appi"><div class="sq2">⚙️</div>设置</div>
+          <div class="appi"><div class="sq2">💬</div>信息</div>
+          <div class="appi"><div class="sq2">🌤️</div>天气</div>
+        </div>
+      </div>
+      <div class="homebar"></div>
+    </div>
+
+    <!-- ===================== 手表 ===================== -->
+    <div class="layer" data-mode="watch">
+      <div class="watch-stage">
+        <div class="watch">
+          <div class="watch-in">
+            <div style="font-size:9px; color:var(--sub); align-self:flex-start; margin-left:2px">20:36</div>
+            <div class="bub">😥</div>
+            <div class="score">62</div>
+            <div class="lab">注意压力</div>
+            <div class="mini">
+              <div>HRV<b>48</b></div>
+              <div>心率<b>71</b></div>
+            </div>
+            <div style="margin-top:auto; width:100%; height:4px; border-radius:2px; background:rgba(255,159,10,.22); overflow:hidden">
+              <div style="width:62%; height:100%; background:var(--cur); border-radius:2px"></div>
+            </div>
+          </div>
+        </div>
+        <div style="text-align:center">
+          <div style="font-size:13px; font-weight:600">Watch App</div>
+          <div style="font-size:11px; color:#7d808c; margin-top:5px; line-height:1.6; max-width:250px">
+            抬腕即看，压力过载时轻震提醒<br>每天最多一次，不打扰
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===================== Sheet ===================== -->
+    <div class="mask" id="mask" onclick="closeSheet()"></div>
+    <div class="sheet" id="sheet">
+      <div class="grab"></div>
+      <div class="sheet-scroll">
+
+        <!-- 周报 -->
+        <div class="spage" data-sheet="report">
+          <div class="shead">
+            <div class="tt">压力报告</div>
+            <button class="closebtn" onclick="closeSheet()">关闭</button>
+          </div>
+          <div class="seg" style="margin-bottom:16px">
+            <button class="on">周报</button><button>月报</button>
+          </div>
+
+          <div class="rep-hero">
+            <div class="grade">评级 A-</div>
+            <div style="display:flex; align-items:baseline; gap:5px; margin-top:9px">
+              <span style="font-size:40px; font-weight:800; letter-spacing:-1.6px; line-height:1">54</span>
+              <span style="font-size:12px; color:#c9c2e8">平均压力分</span>
+            </div>
+            <div style="font-size:12px; color:#b7f5c8; margin-top:8px">比上周下降 6 分 · 良好</div>
+          </div>
+
+          <div class="grid2" style="margin-top:13px">
+            <div class="metric"><div class="k">平均睡眠</div><div><span class="v" style="font-size:22px; color:var(--indigo)">7.2</span><span class="u">小时</span></div></div>
+            <div class="metric"><div class="k">平均 HRV</div><div><span class="v" style="font-size:22px; color:var(--green)">56</span><span class="u">ms</span></div></div>
+            <div class="metric"><div class="k">日均步数</div><div><span class="v" style="font-size:22px; color:var(--orange)">7214</span><span class="u">步</span></div></div>
+            <div class="metric"><div class="k">习惯达成</div><div><span class="v" style="font-size:22px; color:var(--purple)">76</span><span class="u">%</span></div></div>
+          </div>
+
+          <div class="card" style="margin-top:13px">
+            <div class="h" style="font-size:14px; margin-bottom:9px">本期看点</div>
+            <div style="font-size:12px; line-height:1.85; color:#b9bcc7">
+              · 周三压力最高（71 分），与当天两场连续会议吻合<br>
+              · 周末 HRV 明显回升，比工作日高 9ms<br>
+              · 呼吸练习做到了 5 天，是本月最好的一周
+            </div>
+          </div>
+
+          <div class="card" style="margin-top:11px">
+            <div class="h" style="font-size:14px; margin-bottom:9px">给你的建议</div>
+            <div style="font-size:12px; line-height:1.85; color:#b9bcc7">
+              · 周三下午给自己留 15 分钟空档<br>
+              · 把咖啡截止时间提前到 13:00<br>
+              · 睡前 30 分钟做一次 4-7-8 呼吸
+            </div>
+          </div>
+
+          <div class="card" style="margin-top:11px">
+            <div class="h" style="font-size:14px; margin-bottom:9px">最好与最累的一天</div>
+            <div class="row" style="justify-content:space-between; padding:7px 0">
+              <span style="font-size:12.5px; color:var(--green)">最放松 · 周日</span>
+              <span class="cap2">34 分 · 睡 8.2h</span>
+            </div>
+            <div style="border-top:1px solid var(--line); padding:7px 0; display:flex; justify-content:space-between">
+              <span style="font-size:12.5px; color:var(--orange)">最紧绷 · 周三</span>
+              <span class="cap2">71 分 · 睡 6.2h</span>
+            </div>
+          </div>
+
+          <div style="margin-top:15px; padding:14px; border-radius:15px; text-align:center;
+            background:linear-gradient(90deg,#7D5FFF,#4F8BFF); font-size:14px; font-weight:600">
+            ⬆︎ 生成分享图片
+          </div>
+          <div class="cap2" style="text-align:center; margin-top:11px; line-height:1.6">
+            报告基于本机健康数据生成，仅作健康参考，不构成医疗诊断。
+          </div>
+        </div>
+
+        <!-- 设置 -->
+        <div class="spage" data-sheet="settings">
+          <div class="shead">
+            <div class="tt">设置</div>
+            <button class="closebtn" onclick="closeSheet()">完成</button>
+          </div>
+
+          <div class="setsec" style="margin-top:2px">
+            <div class="st">健康数据</div>
+            <div class="setbox">
+              <div class="setrow"><span>Apple 健康授权</span><span style="color:var(--green); font-size:13px">已授权</span></div>
+              <div class="setrow"><span>数据来源</span><span class="val">真实 HealthKit 数据</span></div>
+            </div>
+          </div>
+
+          <div class="setsec">
+            <div class="st">压力预警</div>
+            <div class="setbox">
+              <div class="setrow"><span>开启预警通知</span><div class="sw on"><i></i></div></div>
+              <div class="setrow"><span>触发阈值</span><span class="val">78 分</span></div>
+              <div class="setrow"><span>每日最多提醒</span><span class="val">3 次</span></div>
+              <div class="setrow"><span>免打扰</span><span class="val">23:00 – 07:00</span></div>
+              <div class="setrow"><span>每日小结</span><span class="val">21:00</span></div>
+            </div>
+          </div>
+
+          <div class="setsec">
+            <div class="st">显示</div>
+            <div class="setbox">
+              <div class="setrow"><span>锁屏实时活动</span><div class="sw on"><i></i></div></div>
+              <div class="setrow"><span>灵动岛显示</span><div class="sw on"><i></i></div></div>
+              <div class="setrow"><span>桌面小组件</span><span class="val">已添加</span></div>
+              <div class="setrow"><span>深色模式</span><span class="val">跟随系统</span></div>
+            </div>
+          </div>
+
+          <div class="setsec">
+            <div class="st">个人资料</div>
+            <div class="setbox">
+              <div class="setrow"><span>年龄</span><span class="val">30 岁</span></div>
+              <div class="setrow"><span>身高</span><span class="val">170 cm</span></div>
+              <div class="setrow"><span>性别</span><span class="val">女</span></div>
+              <div class="setrow"><span>连续达标阈值</span><span class="val">50 分</span></div>
+            </div>
+          </div>
+
+          <div class="setsec">
+            <div class="st">数据</div>
+            <div class="setbox">
+              <div class="setrow"><span>导出全部数据</span><span class="val">CSV ›</span></div>
+              <div class="setrow"><span>清空本机数据</span><span style="color:var(--red); font-size:13px">清除</span></div>
+            </div>
+          </div>
+
+          <div class="cap2" style="text-align:center; margin-top:20px">压力表 1.0.0 · 全部功能免费</div>
+          <div style="height:20px"></div>
+        </div>
+
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<div class="modes" id="modes">
+  <button class="mode on" data-mode="app">App 界面</button>
+  <button class="mode" data-mode="lock">锁屏实时活动</button>
+  <button class="mode" data-mode="widget">桌面小组件</button>
+  <button class="mode" data-mode="watch">手表</button>
+</div>
+
+<script>
+  // ---------- Tab 切换 ----------
+  document.querySelectorAll('#tabbar .tab').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var key = btn.dataset.go;
+      document.querySelectorAll('#tabbar .tab').forEach(function (b) { b.classList.toggle('on', b === btn); });
+      document.querySelectorAll('.tabpage').forEach(function (p) {
+        p.classList.toggle('show', p.dataset.tab === key);
+      });
+      document.getElementById('pages').scrollTop = 0;
+    });
+  });
+
+  // ---------- 模式切换 ----------
+  document.querySelectorAll('#modes .mode').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var m = btn.dataset.mode;
+      document.querySelectorAll('#modes .mode').forEach(function (b) { b.classList.toggle('on', b === btn); });
+      document.querySelectorAll('.layer').forEach(function (l) {
+        l.classList.toggle('show', l.dataset.mode === m);
+      });
+      closeSheet();
+    });
+  });
+
+  // ---------- Sheet ----------
+  function openSheet(name) {
+    document.querySelectorAll('.spage').forEach(function (p) {
+      p.classList.toggle('on', p.dataset.sheet === name);
+    });
+    document.getElementById('mask').classList.add('on');
+    document.getElementById('sheet').classList.add('on');
+    var sc = document.querySelector('.sheet-scroll');
+    if (sc) sc.scrollTop = 0;
+  }
+  function closeSheet() {
+    document.getElementById('mask').classList.remove('on');
+    document.getElementById('sheet').classList.remove('on');
+  }
+
+  // ---------- 日历 ----------
+  (function buildCalendar() {
+    var out = document.getElementById('cal');
+    var days = ['一', '二', '三', '四', '五', '六', '日'];
+    var html = '';
+    days.forEach(function (d) { html += '<div class="wd">' + d + '</div>'; });
+    // 2026-12-01 是周二，周一起始 -> 前置 1 个空
+    html += '<div class="cell empty"></div>';
+    var scores = [32,48,61,62,55,41,29, 38,66,71,58,44,36,27, 33,52,79,82,63,47,39,
+                  30,35,50,57,68,54,43, 31,37,45];
+    for (var i = 0; i < 31; i++) {
+      var s = scores[i];
+      var c = s < 30 ? '#34C759' : (s < 55 ? '#0A84FF' : (s < 78 ? '#FF9F0A' : '#FF453A'));
+      var today = (i === 3) ? ' today' : '';
+      html += '<div class="cell' + today + '" style="background:' + c + '">' + (i + 1) + '</div>';
+    }
+    out.innerHTML = html;
+  })();
+
+  // ---------- 24 小时节律 ----------
+  (function buildHourly() {
+    var vals = [30,25,23,22,24,29,37,46,58,64,60,50,46,54,68,74,66,52,46,40,35,32,29,27];
+    var box = document.getElementById('hourly');
+    var html = '';
+    vals.forEach(function (v) {
+      var c = v < 30 ? 'rgba(52,199,89,.85)' : (v < 55 ? 'rgba(10,132,255,.85)'
+            : (v < 78 ? 'rgba(255,159,10,.85)' : 'rgba(255,69,58,.85)'));
+      html += '<div class="bar-col"><div class="bar" style="height:' + v + '%; background:' + c + '"></div></div>';
+    });
+    box.innerHTML = html;
+  })();
+
+  // ---------- 周内分布 ----------
+  (function buildWeekly() {
+    var vals = [58,62,71,66,74,39,34];
+    var box = document.getElementById('weekly');
+    var html = '';
+    vals.forEach(function (v) {
+      var c = v < 30 ? 'rgba(52,199,89,.85)' : (v < 55 ? 'rgba(10,132,255,.85)'
+            : (v < 78 ? 'rgba(255,159,10,.85)' : 'rgba(255,69,58,.85)'));
+      html += '<div class="bar-col"><div class="bar" style="height:' + v + '%; background:' + c + '"></div></div>';
+    });
+    box.innerHTML = html;
+  })();
+
+  // ---------- 习惯列表 ----------
+  (function buildHabits() {
+    var data = [
+      { e: '😴', n: '睡眠',     v: 7.2, g: 8,    u: '小时', c: '#5E5CE6', w: [1,1,1,0,1,1,1] },
+      { e: '🙂', n: '情绪',     v: 4,   g: 5,    u: '分',   c: '#FF9F0A', w: [1,1,1,1,1,1,1] },
+      { e: '💧', n: '喝水',     v: 5,   g: 8,    u: '杯',   c: '#0A84FF', w: [1,0,1,1,0,1,1] },
+      { e: '☕', n: '咖啡因',   v: 1,   g: 2,    u: '杯',   c: '#A28466', w: [1,1,0,1,1,1,1] },
+      { e: '🧘', n: '呼吸练习', v: 4,   g: 10,   u: '分钟', c: '#30D158', w: [1,1,1,0,0,1,1] },
+      { e: '☀️', n: '晒太阳',   v: 15,  g: 20,   u: '分钟', c: '#FFD60A', w: [0,1,1,1,0,1,1] },
+      { e: '👟', n: '步数',     v: 6842,g: 8000, u: '步',   c: '#32ADE6', w: [1,1,1,0,1,1,1] },
+      { e: '🏃', n: '运动',     v: 25,  g: 30,   u: '分钟', c: '#FF375F', w: [0,0,1,1,0,1,1] },
+      { e: '🩺', n: '症状',     v: 0,   g: 0,    u: '次',   c: '#BF5AF2', w: [1,1,1,1,1,1,1] }
+    ];
+    var box = document.getElementById('habitList');
+    var html = '';
+    data.forEach(function (h) {
+      var pct = h.g > 0 ? Math.min(h.v / h.g * 100, 100) : 100;
+      var shown = h.g > 0 ? (Math.round(h.v * 10) / 10) + '/' + h.g : '无';
+      var dots = '';
+      h.w.forEach(function (on) {
+        dots += '<i style="background:' + (on ? h.c : 'rgba(255,255,255,.14)') + '"></i>';
+      });
+      html += '<div class="hlrow">'
+        + '<div class="em">' + h.e + '</div>'
+        + '<div style="flex:1">'
+        +   '<div style="display:flex; align-items:center; justify-content:space-between">'
+        +     '<span style="font-size:13.5px; font-weight:600">' + h.n + '</span>'
+        +     '<span class="cap2">' + shown + (h.g > 0 ? ' ' + h.u : '') + '</span>'
+        +   '</div>'
+        +   '<div class="track"><div class="fill" style="width:' + pct + '%; background:' + h.c + '"></div></div>'
+        +   '<div class="dots7">' + dots + '</div>'
+        + '</div>'
+        + '</div>';
+    });
+    box.innerHTML = html;
+  })();
+</script>
+</body>
+</html>

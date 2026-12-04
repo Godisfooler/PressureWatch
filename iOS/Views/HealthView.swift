@@ -4,20 +4,15 @@ import Charts
 /// 健康页 —— 对标 StressWatch 的「全新健康页」：身体年龄、心脏健康、卡路里、体重趋势一屏汇聚。
 struct HealthView: View {
     @ObservedObject var vm: StressViewModel
-    @State private var age = 30
     @State private var showAgePicker = false
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 20) {
-                    // 数据源提示
                     dataSourceBanner
-
-                    // 身体年龄卡片
                     bioAgeCard
 
-                    // 关键指标网格
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 14) {
                         metricCard(title: "HRV", value: fmt(vm.healthDays.first?.hrv, digits: 0), unit: "ms",
                                    icon: "waveform.path.ecg", color: .purple, trend: hrvTrend)
@@ -37,19 +32,16 @@ struct HealthView: View {
                                    icon: "wind", color: .teal, trend: nil)
                     }
 
-                    // 体重趋势
                     weightTrendCard
-
-                    // 心率区间
                     heartRateZoneCard
 
-                    // 睡眠分析
                     if #available(iOS 15.0, *), !vm.sleepSessions.isEmpty {
                         sleepAnalysisCard
                     }
                 }
                 .padding()
             }
+            .background(Color(.systemGroupedBackground))
             .navigationTitle("健康")
             .sheet(isPresented: $showAgePicker) {
                 agePickerSheet
@@ -88,13 +80,13 @@ struct HealthView: View {
     // MARK: - 身体年龄
 
     private var bioAgeCard: some View {
-        let result = vm.bioAge(age: age)
+        let result = vm.bioAge()
         return VStack(spacing: 12) {
             HStack {
                 Label("身体年龄", systemImage: "figure.stand")
                     .font(.headline)
                 Spacer()
-                Button("实际年龄 \(age)") { showAgePicker = true }
+                Button("实际年龄 \(vm.profile.age)") { showAgePicker = true }
                     .font(.caption)
                     .buttonStyle(.bordered)
             }
@@ -138,7 +130,10 @@ struct HealthView: View {
             VStack {
                 Text("选择你的实际年龄")
                     .font(.headline)
-                Picker("年龄", selection: $age) {
+                Picker("年龄", selection: Binding(
+                    get: { vm.profile.age },
+                    set: { newAge in vm.updateProfile { $0.age = newAge } }
+                )) {
                     ForEach(18...80, id: \.self) { Text("\($0) 岁").tag($0) }
                 }
                 .pickerStyle(.wheel)
@@ -221,11 +216,11 @@ struct HealthView: View {
                     ("燃脂", "60-100", Color.green),
                     ("有氧", "100-140", Color.orange),
                     ("无氧", "140+", Color.red)
-                ], id: \.0) { name, range, color in
+                ], id: \.0) { item in
                     VStack(spacing: 4) {
-                        Circle().fill(color.opacity(0.25)).frame(width: 12, height: 12)
-                        Text(name).font(.caption2)
-                        Text(range).font(.caption2).foregroundColor(.secondary)
+                        Circle().fill(item.2.opacity(0.25)).frame(width: 12, height: 12)
+                        Text(item.0).font(.caption2)
+                        Text(item.1).font(.caption2).foregroundColor(.secondary)
                     }
                     .frame(maxWidth: .infinity)
                 }
@@ -292,15 +287,15 @@ struct HealthView: View {
 
     private var hrvTrend: String? {
         let vals = vm.healthDays.prefix(14).compactMap { $0.hrv }.filter { $0 > 0 }
-        guard vals.count >= 2 else { return nil }
-        let change = (vals[0] - vals[vals.count - 1]) / vals[vals.count - 1] * 100
+        guard vals.count >= 2, let last = vals.last, last > 0 else { return nil }
+        let change = (vals[0] - last) / last * 100
         return String(format: "近14天 %+.0f%%", change)
     }
 
     private var rhrTrend: String? {
         let vals = vm.healthDays.prefix(14).compactMap { $0.restingHR }.filter { $0 > 0 }
-        guard vals.count >= 2 else { return nil }
-        let change = (vals[0] - vals[vals.count - 1]) / vals[vals.count - 1] * 100
+        guard vals.count >= 2, let last = vals.last, last > 0 else { return nil }
+        let change = (vals[0] - last) / last * 100
         return String(format: "近14天 %+.0f%%", change)
     }
 }
