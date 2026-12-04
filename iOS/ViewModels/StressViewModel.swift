@@ -18,6 +18,14 @@ final class StressViewModel: ObservableObject {
     @Published var selectedPeriod: TrendPeriod = .week
     @Published var isLoading = true
 
+    /// 是否使用真实 HealthKit 数据（false = 演示数据）。
+    @Published var usingRealData = false
+    @Published var dataSourceLabel = "演示数据"
+    @Published var healthDays: [HealthDay] = []
+    @Published var sleepSessions: [SleepSession] = []
+    @Published var insights: [HealthInsight] = []
+    @Published var healthStore = HealthKitStore.shared
+
     /// 个人基线（由全部样本统计）。
     var baseline: StressBaseline {
         StressBaseline.from(samples: samples)
@@ -86,10 +94,83 @@ final class StressViewModel: ObservableObject {
         }
     }
 
-    func load() {
-        samples = MockDataProvider.generateSamples(days: 365)
+    /// 加载数据：优先读真实 HealthKit，数据不足时降级为演示数据。
+    func load(forceMock: Bool = false) async {
+        isLoading = true
+        if !forceMock {
+            await healthStore.checkAuthorization()
+            if healthStore.isAuthorized {
+                let hrvDaily = await healthStore.readHRVDaily(days: 365)
+                let rhrDaily = await healthStore.readRestingHRDaily(days: 365)
+
+                // 同一天同时有 HRV 和静息心率才算有效样本（至少 14 天才启用真实数据）
+                let hrvMap = Dictionary(uniqueKeysWithValues: hrvDaily.map { ($0.date, $0.value) })
+                let rhrMap = Dictionary(uniqueKeysWithValues: rhrDaily.map { ($0.date, $0.value) })
+                let commonDates = Set(hrvMap.keys).intersection(rhrMap.keys).sorted()
+
+                if commonDates.count >= 14 {
+                    let readings = commonDates.map {
+                        (timestamp: $0, hrv: hrvMap[$0]!, restingHR: rhrMap[$0]!)
+                    }
+                    samples = StressEngine.evaluateAll(readings)
+                    usingRealData = true
+                    dataSourceLabel = "真实健康数据"
+                }
+            }
+        }
+
+        if !usingRealData {
+            samples = MockDataProvider.generateSamples(days: 365)
+            dataSourceLabel = "演示数据 · 授权后自动切换"
+        }
+
+        // 习惯数据：演示基底，真实的步数/正念从 HealthKit 覆盖
         habits = MockDataProvider.generateHabits(days: 30)
+        healthDays = await healthStore.readHealthDays(days: 90)
+
+        if #available(iOS 15.0, *) {
+            sleepSessions = await healthStore.readSleepSessions(days: 30)
+        }
+
+        // 用真实数据覆盖今日习惯值
+        if let today = healthDays.first {
+            if let steps = today.steps, steps > 0 {
+                habits.append(HabitEntry(type: .steps, value: steps))
+            }
+            if let mindful = today.mindfulMinutes, mindful > 0 {
+                habits.append(HabitEntry(type: .breathing, value: mindful))
+            }
+        }
+
+        refreshInsights()
         isLoading = false
+    }
+
+    /// 请求 HealthKit 授权并重新加载。
+    func enableHealthKit() async {
+        await healthStore.requestAuthorization()
+        usingRealData = false
+        await load()
+    }
+
+    /// 重新生成洞察。
+    func refreshInsights() {
+        insights = InsightEngine.insights(days: healthDays, pressure: currentResult, sleep: sleepSessions)
+    }
+
+    /// 身体年龄（用 Age 分组的默认 30，实际可让用户设置）。
+    func bioAge(age: Int = 30) -> BioAgeResult {
+        let recent = Array(healthDays.prefix(30))
+        func avg(_ k: (HealthDay) -> Double?) -> Double? {
+            let v = recent.compactMap(k).filter { $0 > 0 }
+            return v.isEmpty ? nil : v.reduce(0, +) / Double(v.count)
+        }
+        var bmi: Double?
+        if let w = avg({ $0.weight }) { bmi = w / 1.7 / 1.7 }  // 默认身高 1.7m
+        return InsightEngine.bioAge(age: age, avgHRV: avg { $0.hrv },
+                                    avgRestingHR: avg { $0.restingHR },
+                                    avgSleepHours: avg { $0.sleepHours },
+                                    bmi: bmi, avgBloodOxygen: avg { $0.bloodOxygen })
     }
 
     /// 新增一条习惯记录（用户点击 + 时调用）。
